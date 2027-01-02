@@ -16,8 +16,8 @@ import org.qinyan.rimoat.hardware.IrSignal
  * mixed half-hour/hour schedules) and extended state fields (horizontal swing, step wind direction,
  * display light, turbo, sleep, ventilation, auxiliary heat, dry/x-fan, ionizer, eco, comfort,
  * temperature display source, quick cool/heat, quiet, and self-clean) follow open-source protocol
- * frame specifications in `crankyoldgit/IRremoteESP8266` (`LGPL-2.1-or-later`, compatible with
- * `GPL-3.0-or-later`).
+ * frame specifications in `crankyoldgit/IRremoteESP8266` v2.9.0 (`LGPL-2.1-only`; relicensed for
+ * compatibility with `GPL-3.0-or-later` under Section 3).
  */
 internal object AcExtendedSynthesizer {
 
@@ -116,9 +116,11 @@ internal object AcExtendedSynthesizer {
     ): ByteArray {
         val pid = spec.protocolId
         return when (pid) {
+            27, 28 -> mutateCoolix27Or28(bits, settings, action)
             184 -> mutateGree184(bits, settings, action)
             185 -> mutateGree185(bits, settings, action)
             501 -> mutateGree501(bits, settings, action)
+            509 -> mutatePanasonic216(bits, settings, action)
             628, 640, 641, 650, 652, 656, 658 -> mutateWhirlpool21B(pid, bits, settings, action)
             629 -> mutateSubblock629(bits, settings)
             630 -> mutateDaikin157(bits, settings, action)
@@ -279,6 +281,46 @@ internal object AcExtendedSynthesizer {
         return AcPhysicalModulator.bytesMsbToBits(m, bits.size)
     }
 
+    /**
+     * Panasonic 216-bit (`27` LSB bytes, init `0xF4` sum checksum) protocol (`509`, `IRPanasonicAc`).
+     *
+     * Matches `kPanasonicJke` layout in `AC101v2` (`bs[17]=0x00, bs[23]=0x80`):
+     * - Byte 13 bit 0 (`0x01`): Power
+     * - Byte 16 low nibble (`0x0F`): SwingV (`0x01`=Highest, `0x03`=Middle, `0x05`=Lowest, `0x0F`=Auto);
+     *   high nibble (`0xF0`) preserves Fan speed
+     * - Byte 21: Quiet (`0x01`) and Powerful (`0x20`), mutually exclusive (swapped on `RKR`/`CKP`)
+     *
+     * `SwingH` and `Ion` are intentionally omitted because `kPanasonicJke` does not support them upstream.
+     */
+    private fun mutatePanasonic216(bits: ByteArray, settings: AcSettings, action: AcAction): ByteArray {
+        val bs = AcPhysicalModulator.bitsToBytesLsb(bits)
+        if (bs.size < 27) return bits
+        if (!settings.powerOn) bs[13] = bs[13] and 0xFE else bs[13] = bs[13] or 0x01
+        val swingV = when (settings.windDirection) {
+            AcWindDirection.UP -> 0x01
+            AcWindDirection.MIDDLE -> 0x03
+            AcWindDirection.DOWN -> 0x05
+            AcWindDirection.AUTO -> 0x0F
+        }
+        bs[16] = (bs[16] and 0xF0) or swingV
+        val isRkrOrCkp = (bs[23] == 0x89) || ((bs[21] and 0x10) != 0 && (bs[23] and 0x01) != 0)
+        val quietMask = if (isRkrOrCkp) 0x20 else 0x01
+        val powerfulMask = if (isRkrOrCkp) 0x01 else 0x20
+        val wantPowerful = if (action == AcAction.QUIET && settings.quietOn) {
+            false
+        } else {
+            settings.turboOn || action == AcAction.QUICK_COOL || action == AcAction.QUICK_HEAT
+        }
+        val wantQuiet = if (action == AcAction.QUIET) settings.quietOn else (settings.quietOn && !wantPowerful)
+        bs[21] = bs[21] and (quietMask or powerfulMask).inv()
+        if (wantPowerful) {
+            bs[21] = bs[21] or powerfulMask
+        } else if (wantQuiet) {
+            bs[21] = bs[21] or quietMask
+        }
+        return AcPhysicalModulator.bytesLsbToBits(bs, bits.size)
+    }
+
     /** Whirlpool / AUX 21-byte LSB family (`628, 640, 641, 650, 652, 656, 658`). */
     private fun mutateWhirlpool21B(
         pid: Int,
@@ -345,16 +387,48 @@ internal object AcExtendedSynthesizer {
         return AcPhysicalModulator.bytesMsbToBits(m, bits.size)
     }
 
-    /** Daikin 157-bit (`5` leader bits + `19` LSB bytes) protocol (`630`). */
+    /**
+     * Daikin 157-bit (`5` leader bits + `19` LSB bytes) protocol (`630`, `IRDaikin152`).
+     *
+     * Byte offsets follow `Daikin152Protocol` in `IRremoteESP8266`:
+     * - Byte 5 bit 0 (`0x01`): Power
+     * - Byte 8 low nibble (`0x0F`): SwingV (`0x0F`=On, `0x00`=Off); high nibble (`0xF0`) is Fan
+     * - Byte 13 bit 0 (`0x01`): Powerful, bit 5 (`0x20`): Quiet (mutually exclusive with Powerful)
+     * - Byte 16 bit 1 (`0x02`): Comfort (clears Powerful, sets Fan=Auto `0xA0`, SwingV=Off),
+     *   bit 2 (`0x04`): Econo (mutually exclusive with Powerful)
+     */
     private fun mutateDaikin157(bits: ByteArray, settings: AcSettings, action: AcAction): ByteArray {
         val bs = AcPhysicalModulator.bitsToBytesLsb(bits, offset = 5, length = 152)
-        if (!settings.powerOn) bs[5] = bs[5] and 0xDF
-        if (action == AcAction.QUICK_COOL || action == AcAction.QUICK_HEAT || settings.turboOn) {
+        if (!settings.powerOn) bs[5] = bs[5] and 0xFE else bs[5] = bs[5] or 0x01
+        val wantPowerful = when {
+            (action == AcAction.QUIET && settings.quietOn) ||
+                (action == AcAction.COMFORT && settings.comfortOn) ||
+                (action == AcAction.ECO && settings.ecoOn) -> false
+            else -> action == AcAction.QUICK_COOL || action == AcAction.QUICK_HEAT || settings.turboOn
+        }
+        val wantQuiet = if (action == AcAction.QUIET) settings.quietOn else (settings.quietOn && !wantPowerful)
+        val wantComfort = settings.comfortOn && !wantPowerful
+        val wantEcono = settings.ecoOn && !wantPowerful
+
+        if (wantComfort) {
+            bs[8] = 0xA0
+        } else if (settings.isSwingOn || settings.windDirection != AcWindDirection.AUTO) {
+            bs[8] = (bs[8] and 0xF0) or 0x0F
+        } else {
+            bs[8] = bs[8] and 0xF0
+        }
+
+        bs[13] = bs[13] and 0xDE
+        if (wantPowerful) {
             bs[13] = bs[13] or 0x01
+        } else if (wantQuiet) {
+            bs[13] = bs[13] or 0x20
         }
-        if (settings.windDirection != AcWindDirection.AUTO) {
-            bs[8] = (bs[8] and 0x0F) or ((settings.windDirection.ordinal + 1) shl 4)
-        }
+
+        bs[16] = bs[16] and 0xF9
+        if (wantComfort) bs[16] = bs[16] or 0x02
+        if (wantEcono) bs[16] = bs[16] or 0x04
+
         val out = bits.clone()
         AcPhysicalModulator.bytesLsbToBits(bs, 152, out, 5)
         return out
@@ -791,6 +865,45 @@ internal object AcExtendedSynthesizer {
             }
         }
         return AcPhysicalModulator.bytesLsbToBits(bs, bits.size)
+    }
+
+    /**
+     * Coolix 96-bit (`[B, ~B]` + 6B repeat MSB) special-command extension for protocols `27` and `28`.
+     *
+     * Both protocols use `CS_NONE` in `AC101v2`, so inverted parity bytes and the repeat half are
+     * written explicitly here. `HORIZONTAL_SWING` is deliberately ignored because upstream `ir_Coolix.h`
+     * documents `kCoolixSwingH` with the same `0xB5F5A2` comment as `kCoolixTurbo` and does not expose
+     * horizontal swing in `IRCoolixAC`.
+     */
+    private fun mutateCoolix27Or28(
+        bits: ByteArray,
+        settings: AcSettings,
+        action: AcAction
+    ): ByteArray {
+        val specialCmd = when (action) {
+            AcAction.POWER_OFF -> 0xB27BE0 // kCoolixOff
+            AcAction.SWING -> 0xB26BE0 // kCoolixSwing
+            AcAction.WIND_DIRECTION -> if (settings.windDirection != AcWindDirection.AUTO) 0xB20FE0 else 0xB26BE0 // kCoolixSwingV / kCoolixSwing
+            AcAction.SLEEP -> 0xB2E003 // kCoolixSleep
+            AcAction.TURBO, AcAction.QUICK_COOL, AcAction.QUICK_HEAT -> 0xB5F5A2 // kCoolixTurbo
+            AcAction.LIGHT -> 0xB5F5A5 // kCoolixLed
+            AcAction.CLEAN -> 0xB5F5AA // kCoolixClean
+            AcAction.HORIZONTAL_SWING -> return bits
+            else -> if (!settings.powerOn) 0xB27BE0 else return bits
+        }
+        val m = AcPhysicalModulator.bitsToBytesMsb(bits)
+        if (m.size < 12) return bits
+        val b0 = (specialCmd ushr 16) and 0xFF
+        val b1 = (specialCmd ushr 8) and 0xFF
+        val b2 = specialCmd and 0xFF
+        m[0] = b0
+        m[1] = b0 xor 0xFF
+        m[2] = b1
+        m[3] = b1 xor 0xFF
+        m[4] = b2
+        m[5] = b2 xor 0xFF
+        for (i in 0 until 6) m[6 + i] = m[i]
+        return AcPhysicalModulator.bytesMsbToBits(m, bits.size)
     }
 
     /** Coolix 96-bit / 192-bit (`[B, ~B]` + 6B repeat) family (`657, 659, 675, 677, 678, 755`). */

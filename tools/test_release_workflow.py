@@ -1,5 +1,6 @@
 """Exercise the release workflow, PR CI gate, and core regression suite without publishing."""
 
+import json
 import os
 from pathlib import Path
 import re
@@ -1004,6 +1005,7 @@ class OpenSourceLicenseSyncAndWhitelistTest(unittest.TestCase):
             "GPL-3.0",
             "GPL-3.0-or-later",
             "GPL-3.0-only",
+            "LGPL-2.1-only",
             "LGPL-2.1-or-later",
             "LGPL-3.0",
             "LGPL-3.0-only",
@@ -1114,6 +1116,7 @@ class OpenSourceLicenseSyncAndWhitelistTest(unittest.TestCase):
             ("GPL-2.0", "org.example:ambiguous-gpl2:1.0", generic_hash, "incompatible_license"),
             ("GPLv2", "org.example:gplv2:1.0", generic_hash, "incompatible_license"),
             ("LGPL-2.1-only", "org.example:lgpl21-only:1.0", generic_hash, "incompatible_license"),
+            ("LGPL-2.1-only", "org.example:lgpl21-only:1.0", generic_hash, "incomplete_standard_license_text"),
             ("AGPL-3.0-only", "org.example:agpl:1.0", generic_hash, "incompatible_license"),
             ("", "org.example:blank:1.0", generic_hash, "incompatible_license"),
             ("   ", "org.example:spaces:1.0", generic_hash, "incompatible_license"),
@@ -1163,6 +1166,48 @@ class OpenSourceLicenseSyncAndWhitelistTest(unittest.TestCase):
             (bad_root / "LICENSE").write_text("Apache License Version 2.0 summary\n", encoding="utf-8")
             root_errs = license_sync.check_root_license_file(bad_root)
             self.assertIn("invalid_root_license_sha256", {e["kind"] for e in root_errs})
+
+    def test_lgpl_2_1_only_requires_full_text_and_section3_gpl3_election(self):
+        bare_lgpl21 = license_sync.LGPL_2_1_TEXT
+        bare_hash = license_sync.sha256_text(bare_lgpl21)
+        truncated_with_sec3 = (
+            "Relicensed for compatibility with GPL-3.0-or-later under LGPL-2.1 Section 3.\n"
+            + ("Summary only.\n" * 45)
+        )
+        truncated_hash = license_sync.sha256_text(truncated_with_sec3)
+        valid_with_sec3 = (
+            "Example library (v2.9.0)\n"
+            "Licensed under LGPL-2.1-only; relicensed for compatibility with GPL-3.0-or-later under Section 3.\n\n"
+            + license_sync.LGPL_2_1_TEXT
+        )
+        valid_hash = license_sync.sha256_text(valid_with_sec3)
+        docs = {
+            bare_hash: bare_lgpl21,
+            truncated_hash: truncated_with_sec3,
+            valid_hash: valid_with_sec3,
+        }
+        base_entry = {
+            "id": "reference:example/lgpl21-lib",
+            "name": "Example LGPL-2.1-only",
+            "version": "2.9.0",
+            "license": "LGPL-2.1-only",
+            "licenseUrl": license_sync.LGPL_2_1_URL,
+        }
+
+        bare_errs = license_sync.validate_license_entry(dict(base_entry, documents=[bare_hash]), docs)
+        self.assertIn("incompatible_license", {e["kind"] for e in bare_errs})
+        self.assertIn("lgpl_2_1_only_missing_section3_gpl3_election", {e.get("reason") for e in bare_errs})
+
+        trunc_errs = license_sync.validate_license_entry(dict(base_entry, documents=[truncated_hash]), docs)
+        self.assertIn("incomplete_standard_license_text", {e["kind"] for e in trunc_errs})
+
+        self.assertEqual([], license_sync.validate_license_entry(dict(base_entry, documents=[valid_hash]), docs))
+
+        catalog = json.loads((ROOT / "app/src/main/assets/open_source_licenses.json").read_text(encoding="utf-8"))
+        ir_entry = next(e for e in catalog["libraries"] if e["id"] == "reference:crankyoldgit/IRremoteESP8266")
+        self.assertEqual("2.9.0", ir_entry["version"])
+        self.assertEqual("LGPL-2.1-only", ir_entry["license"])
+        self.assertEqual([], license_sync.validate_license_entry(ir_entry, catalog["documents"]))
 
 
 if __name__ == "__main__":
