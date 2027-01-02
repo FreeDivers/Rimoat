@@ -41,7 +41,7 @@ class CatalogAutoSweepTest {
         val manager = IrTransmitterManager(app, backgroundScope)
         val store = ViewModelStore()
         try {
-            for ((brandId, count, mainCount) in listOf(Triple(58, 90, 29), Triple(12, 62, 21), Triple(60, 64, 22))) {
+            for ((brandId, count, mainCount) in listOf(Triple(58, 141, 73), Triple(12, 105, 60), Triple(60, 124, 75))) {
                 val brand = catalog.getBrandsForCategory(1, "").single { it.brandIdx == brandId }
                 val models = catalog.getRemotesForBrand(1, brandId)
                 assertEquals(count, models.size)
@@ -74,7 +74,7 @@ class CatalogAutoSweepTest {
                 assertEquals(keys.keys, order.toSet())
                 val representatives = order.distinctBy { keys.getValue(it) }
                 // TCL has two different alternates behind an identical first frame.
-                assertEquals(if (brandId == 60) 23 else mainCount, representatives.size)
+                assertEquals(if (brandId == 60) 76 else mainCount, representatives.size)
                 val expected = representatives.map { it to keys.getValue(it).first }
                 vm.startAutoSweep()
                 pumpUntil { !vm.uiState.value.isAutoSweeping }

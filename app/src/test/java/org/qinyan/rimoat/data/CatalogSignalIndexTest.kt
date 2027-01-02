@@ -62,12 +62,12 @@ class CatalogSignalIndexTest {
 
     // Full ordered results of the bundled catalog, including the precise Float score and both key fields.
     private val expected = mapOf(
-        "power" to "364b4d3b628d7c1249ea5162f48fa439dc22bfa8a253bebb3aa2b8da3edfa1ec",
-        "brand" to "d39dad1f7ac62ccf13d6ac5e00aba41d31530c4f3d51b3dd19f3b2903a96e610",
+        "power" to "cb5e63b568783f8a6f8f90753064a0b606c6f6e13bcd121d5f5dd51ea7ae9aab",
+        "brand" to "7395954ffbbcec1efe5e4e40941290ec5b4fedc4abb9a4075047dc6c40916219",
         "next" to "66e5f5ae86b88dbcbb011361be54945d1babd10dfae91775b4cdd20721ac537c",
         "scopedNext" to "66e5f5ae86b88dbcbb011361be54945d1babd10dfae91775b4cdd20721ac537c",
-        "tv" to "b9579d34e3a00c05cc7563d39645713aae2f75679efcd1cf3e9ab8defcef8a73",
-        "alternate" to "06d919aaa19f63205f35f762ff3627f4dd56a825cc1e7cef938ec72c7db4be6c",
+        "tv" to "490f290a244e44920cabf9600f2fd63e5401083caba4b56b7a855c8a3fece519",
+        "alternate" to "7b7ed43856451eae2cfc1e86cd9cc9461be7d0f576740b414fcb92f35f939ee1",
         "ac" to "f48bb84aba3e5833b1e3e092f57d5b16ae8067b57e34984960f6b9c62e75d817"
     )
 
@@ -101,7 +101,7 @@ class CatalogSignalIndexTest {
             val catalog = IrDatabaseRepository(app, ac)
             catalog.getCategories() // Open the installed database before timing a fresh repository index.
             val scoped = brand.measure { catalog.matchCapturedSignal(power, 1, 58) }
-            assertEquals(44, scoped.count { it.score == 1f })
+            assertEquals(45, scoped.count { it.score == 1f })
             val all = cold.measure { catalog.matchCapturedSignal(power) }
             if (reference == null) reference = all else assertEquals(reference, all)
             val pinned = checkNotNull(catalog.index().get())

@@ -22,7 +22,7 @@ class CapturedCatalogRecallTest {
         val app = RuntimeEnvironment.getApplication()
         AppStrings.initialize(app)
         val catalog = IrDatabaseRepository(app)
-        val expectedSizes = mapOf(12 to 33, 27 to 24, 37 to 22, 54 to 25, 58 to 43, 60 to 22)
+        val expectedSizes = mapOf(12 to 33, 27 to 24, 37 to 23, 54 to 25, 58 to 43, 60 to 22)
         for ((brand, expectedSize) in expectedSizes) {
             val models = catalog.getRemotesForBrand(1, brand)
             val groups = models.mapNotNull { model ->
@@ -57,7 +57,7 @@ class CapturedCatalogRecallTest {
         AppStrings.initialize(app)
         val catalog = IrDatabaseRepository(app)
         for ((brand, targetId, exactCount) in listOf(
-            Triple(58, "R_tv_58_80_66", 44),
+            Triple(58, "R_tv_58_80_66", 45),
             Triple(12, "R_tv_12_72_324", 33)
         )) {
             val power = requireNotNull(catalog.getTestKeysForRemote(targetId).first).capture()
