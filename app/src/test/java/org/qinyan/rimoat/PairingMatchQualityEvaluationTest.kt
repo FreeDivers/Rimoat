@@ -701,21 +701,21 @@ class PairingMatchQualityEvaluationTest {
                 val remotes = catalog.getRemotesForBrand(acCategory.id, brand.brandIdx)
                 totalAcRemotes += remotes.size
                 for (remote in remotes) {
-                    val isOpenSourceStaticAc = remote.remoteId.contains("_open_")
+                    val isIndexedStatefulAc = remote.remoteId in acIndexRemotes
                     val protocol = acStore.protocolFor(remote.remoteId)
-                    if (isOpenSourceStaticAc) {
+                    if (!isIndexedStatefulAc) {
                         openSourceStaticAcRemotes++
                         assertNull(
-                            "Open-source static AC remote ${remote.remoteId} should not map to ac_index.json",
+                            "Static AC remote ${remote.remoteId} should not map to ac_index.json",
                             protocol
                         )
                         val staticProfile = catalog.buildRemoteProfile(remote)
                         assertNull(
-                            "Open-source static AC profile ${remote.remoteId} should have null acProtocolId",
+                            "Static AC profile ${remote.remoteId} should have null acProtocolId",
                             staticProfile.acProtocolId
                         )
                         assertTrue(
-                            "Open-source static AC profile ${remote.remoteId} must build non-empty static buttons",
+                            "Static AC profile ${remote.remoteId} must build non-empty static buttons",
                             staticProfile.buttons.isNotEmpty() && staticProfile.buttons.all { it.hasSignal }
                         )
                     } else {
@@ -756,7 +756,7 @@ class PairingMatchQualityEvaluationTest {
 
             for (brand in sampleAcBrands) {
                 val remotes = catalog.getRemotesForBrand(acCategory.id, brand.brandIdx)
-                val statefulRemotes = remotes.filterNot { it.remoteId.contains("_open_") }
+                val statefulRemotes = remotes.filter { it.remoteId in acIndexRemotes }
                 assertTrue(
                     "Sample AC brand ${brand.nameEn} should contain baseline stateful AC remotes",
                     statefulRemotes.isNotEmpty()

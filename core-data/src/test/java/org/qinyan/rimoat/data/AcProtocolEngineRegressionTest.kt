@@ -36,7 +36,7 @@ import kotlin.math.abs
 /**
  * Self-contained regression suite for the pure-Kotlin 101-protocol air-conditioner engine.
  *
- * Covers golden SHA-256 waveform digests across all 101 protocols, 913 remote bindings,
+ * Covers golden SHA-256 waveform digests across all 101 protocols, 914 remote bindings,
  * `catalog_v1.db` pairing signal consistency, `POWER_ON` single- vs dual-frame policies,
  * all 39 timer protocols (including scheduled startup and mixed active timers), all extended
  * actions declared in `ac_features.json`, temperature invariance, raw capture matching, and
@@ -140,7 +140,7 @@ class AcProtocolEngineRegressionTest {
         val modesJson = indexRoot.getValue("modes").jsonObject
         val featuresJson = Json.parseToJsonElement(File(assetsDir, "ac_features.json").readText()).jsonObject
 
-        assertEquals(913, remotesJson.size)
+        assertEquals(914, remotesJson.size)
         assertEquals(101, modesJson.size)
         assertEquals(101, featuresJson.size)
 
@@ -617,6 +617,91 @@ class AcProtocolEngineRegressionTest {
         )
         assertEquals(0x01, p509Quiet[21] and 0x21)
         assertEquals((p509Quiet.take(26).sum() + 0xF4) and 0xFF, p509Quiet[26])
+    }
+
+    @Test
+    fun batch2MigratedHokkaidoRemoteMatchesAll58CatalogFramesViaProtocol28(): Unit = runBlocking {
+        val root = locateRepoRoot()
+        val catalogFile = File(root, "app/src/main/assets/catalog_v1.db")
+        val store = AcSignalStore(RuntimeEnvironment.getApplication())
+        val remoteId = "R_spec_air_22916_open_1"
+        assertEquals(28, store.protocolFor(remoteId))
+        assertTrue(remoteId in store.remoteIdsForProtocol(28))
+
+        fun decodeCoolixMsb6(pulses: IntArray): IntArray {
+            val bits = IntArray(96)
+            var idx = 0
+            for (p in 3 until 99 step 2) bits[idx++] = if (pulses[p] > 1000) 1 else 0
+            for (p in 103 until 199 step 2) bits[idx++] = if (pulses[p] > 1000) 1 else 0
+            return IntArray(6) { byteIdx ->
+                var v = 0
+                for (b in 0 until 8) {
+                    if (bits[byteIdx * 8 + b] != 0) v = v or (1 shl (7 - b))
+                }
+                v
+            }
+        }
+
+        val stateRegex = Regex("^(cool|heat)(\\d+)(low|med|high)$")
+        val fanMap = mapOf("low" to AcFanSpeed.LOW, "med" to AcFanSpeed.MEDIUM, "high" to AcFanSpeed.HIGH)
+        val modeMap = mapOf("cool" to AcMode.COOL, "heat" to AcMode.HEAT)
+        var verified = 0
+
+        SQLiteDatabase.openDatabase(catalogFile.path, null, SQLiteDatabase.OPEN_READONLY).use { catDb ->
+            val keySetBlob = catDb.rawQuery(
+                "SELECT data FROM key_sets WHERE remote_id=? AND legacy=0",
+                arrayOf(remoteId)
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                cursor.getBlob(0)
+            }
+            val rows = Json.parseToJsonElement(
+                InflaterInputStream(ByteArrayInputStream(keySetBlob)).bufferedReader().use { it.readText() }
+            ).jsonArray
+            assertEquals(58, rows.size)
+
+            for (row in rows) {
+                val arr = row.jsonArray
+                val label = arr[1].jsonPrimitive.content
+                val signalId = arr[2].jsonPrimitive.content
+                val (freq, catPulses) = catDb.rawQuery(
+                    "SELECT frequency, pulses FROM signals WHERE signal_id=?",
+                    arrayOf(signalId)
+                ).use { c ->
+                    assertTrue("Missing signal $signalId", c.moveToFirst())
+                    val text = InflaterInputStream(ByteArrayInputStream(c.getBlob(1))).bufferedReader().use { it.readText() }
+                    c.getInt(0) to text.split(',').mapNotNull { it.trim().toIntOrNull()?.let(::abs) }.toIntArray()
+                }
+                assertEquals(38_000, freq)
+                val expectedBytes = decodeCoolixMsb6(catPulses)
+
+                val encoded = when {
+                    label == "关机" -> store.encode(28, AcSettings(powerOn = false), AcAction.POWER_OFF).single()
+                    label.startsWith("fan") -> store.encode(
+                        28,
+                        AcSettings(powerOn = true, temperature = 26, mode = AcMode.FAN, fanSpeed = fanMap.getValue(label.removePrefix("fan"))),
+                        AcAction.FAN
+                    ).single()
+                    else -> {
+                        val m = checkNotNull(stateRegex.matchEntire(label)) { "Unexpected label $label" }
+                        store.encode(
+                            28,
+                            AcSettings(
+                                powerOn = true,
+                                temperature = m.groupValues[2].toInt(),
+                                mode = modeMap.getValue(m.groupValues[1]),
+                                fanSpeed = fanMap.getValue(m.groupValues[3])
+                            ),
+                            AcAction.TEMP_UP
+                        ).single()
+                    }
+                }
+                assertEquals(38_000, encoded.frequencyHz)
+                assertArrayEquals("Byte mismatch on $remoteId/$label", expectedBytes, decodeCoolixMsb6(encoded.patternMicros))
+                verified++
+            }
+        }
+        assertEquals(58, verified)
     }
 
     @Test
