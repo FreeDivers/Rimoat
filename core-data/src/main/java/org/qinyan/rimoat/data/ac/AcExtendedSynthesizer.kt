@@ -2,6 +2,7 @@ package org.qinyan.rimoat.data.ac
 
 import org.qinyan.rimoat.data.AC_TEMP_RANGE
 import org.qinyan.rimoat.data.AcAction
+import org.qinyan.rimoat.data.AcMode
 import org.qinyan.rimoat.data.AcSettings
 import org.qinyan.rimoat.data.AcTemperatureDisplay
 import org.qinyan.rimoat.data.AcTimerOptions
@@ -148,6 +149,8 @@ internal object AcExtendedSynthesizer {
             671 -> mutateToshiba144(bits, settings, action)
             673 -> mutateLg28(bits, settings, action)
             676 -> mutateBosch144(bits, settings, action)
+            756 -> mutateFujitsuArrah2e(bits, settings, action)
+            757 -> mutateTechnibel56(bits, settings, action)
             else -> bits
         }
     }
@@ -1098,6 +1101,94 @@ internal object AcExtendedSynthesizer {
             val quarters = (settings.timerMinutes / 15).coerceIn(1, 96)
             m[7] = (quarters and 0x7F) or (if (settings.powerOn) 0x80 else 0x00)
             if (!settings.powerOn) m[5] = m[5] or 0x08
+        }
+        return AcPhysicalModulator.bytesMsbToBits(m, bits.size)
+    }
+
+    /**
+     * Fujitsu ARRAH2E 16-byte (`128b` LSB) / 7-byte short (`56b`) protocol (`756`, `IRFujitsuAC`).
+     *
+     * Byte offsets follow `FujitsuProtocol` in `IRremoteESP8266`:
+     * - Byte 8 bit 0 (`0x01`): Power (`1` on explicit `POWER_ON`, `0` on stay-on state updates)
+     * - Byte 9 bits 5..4: `TimerType` (`0x00` stop, `0x20` off-timer, `0x30` on-timer)
+     * - Byte 10 bits 2..0: Fan (`4` = Quiet when `quietOn`), bits 5..4: Swing (`0x10` V, `0x20` H)
+     * - Bytes 11..13: `OffTimer` (bits 0..10 + enable `0x08` in byte 12) and `OnTimer`
+     *   (bytes 12[7:4]..13[6:0] + enable `0x80` in byte 13), range `1..720` min
+     */
+    private fun mutateFujitsuArrah2e(
+        bits: ByteArray,
+        settings: AcSettings,
+        action: AcAction
+    ): ByteArray {
+        val bs = AcPhysicalModulator.bitsToBytesLsb(bits)
+        if (bs.size != 16) return bits
+        if (action == AcAction.POWER_ON) {
+            bs[8] = bs[8] or 0x01
+        } else {
+            bs[8] = bs[8] and 0xFE
+        }
+        if (settings.quietOn) {
+            bs[10] = (bs[10] and 0xF8) or 0x04
+        }
+        if (settings.isSwingOn) bs[10] = bs[10] or 0x10
+        if (settings.horizontalSwingOn) bs[10] = bs[10] or 0x20
+
+        bs[9] = bs[9] and 0xCF
+        bs[11] = 0
+        bs[12] = 0
+        bs[13] = 0
+        if (settings.timerMinutes > 0) {
+            val mins = settings.timerMinutes.coerceIn(1, 720)
+            if (settings.powerOn) {
+                bs[9] = bs[9] or 0x20
+                bs[11] = mins and 0xFF
+                bs[12] = ((mins ushr 8) and 0x07) or 0x08
+            } else {
+                bs[9] = bs[9] or 0x30
+                bs[12] = (mins and 0x0F) shl 4
+                bs[13] = ((mins ushr 4) and 0x7F) or 0x80
+            }
+        }
+        return AcPhysicalModulator.bytesLsbToBits(bs, bits.size)
+    }
+
+    /**
+     * Technibel 7-byte (`56b` MSB, `0x18` header, two's-complement checksum) protocol (`757`).
+     *
+     * Byte offsets follow `TechnibelProtocol` in `IRremoteESP8266` (wire MSB byte order):
+     * - Byte 1 bit 7 (`0x80`): Power, bit 6 (`0x40`): TimerChange, bit 5 (`0x20`): TempChange,
+     *   bit 4 (`0x10`): FanChange, bits 3..0: Mode (`COOL=1, DRY=2, FAN=4, HEAT=8`)
+     * - Byte 2 bit 7 (`0x80`): TimerEnable, bit 5 (`0x20`): Swing, bit 4 (`0x10`): Sleep,
+     *   bits 2..0: Fan (`LOW=1, MED=2, HIGH=4`; Dry forces `LOW`)
+     * - Byte 3 bits 6..0: Temp (`16..30°C`)
+     * - Byte 4 bits 4..0: TimerHours (`1..24` power-off timer)
+     */
+    private fun mutateTechnibel56(
+        bits: ByteArray,
+        settings: AcSettings,
+        action: AcAction
+    ): ByteArray {
+        val m = AcPhysicalModulator.bitsToBytesMsb(bits)
+        if (m.size != 7) return bits
+        if (!settings.powerOn) m[1] = m[1] and 0x7F else m[1] = m[1] or 0x80
+        if (settings.mode == AcMode.DRY) {
+            m[2] = (m[2] and 0xF8) or 0x01
+        }
+        if (settings.isSwingOn) m[2] = m[2] or 0x20
+        if (settings.sleepOn) m[2] = m[2] or 0x10
+        if (action == AcAction.TIMER || action == AcAction.SLEEP) {
+            // Clear TempChange/FanChange bits inherited from the base TEMP_UP slot.
+            m[1] = m[1] and 0xCF
+        }
+        if (settings.timerMinutes > 0 && settings.powerOn) {
+            val hours = (settings.timerMinutes / 60).coerceIn(1, 24)
+            if (action == AcAction.TIMER) m[1] = m[1] or 0x40
+            m[2] = m[2] or 0x80
+            m[4] = hours and 0x1F
+        } else {
+            m[1] = m[1] and 0xBF
+            m[2] = m[2] and 0x7F
+            m[4] = 0
         }
         return AcPhysicalModulator.bytesMsbToBits(m, bits.size)
     }

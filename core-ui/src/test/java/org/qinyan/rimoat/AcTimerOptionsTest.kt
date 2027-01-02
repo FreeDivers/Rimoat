@@ -43,7 +43,7 @@ class AcTimerOptionsTest {
         ).first { it.isFile }
         val features = Json.parseToJsonElement(featuresFile.readText()).jsonObject
         val declared = features.filterValues { v -> v.jsonObject.getValue("keys").jsonArray.any { it.jsonPrimitive.int == 876 } }.keys.map { it.toInt() }.toSet()
-        assertEquals(42, declared.size)
+        assertEquals(44, declared.size)
         val supported = (0..1000).filter { AcTimerOptions.forProtocol(it).isNotEmpty() }.toSet()
         assertEquals(declared, supported)
         supported.forEach { protocol ->

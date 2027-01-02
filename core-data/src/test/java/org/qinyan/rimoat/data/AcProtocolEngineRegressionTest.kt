@@ -34,11 +34,11 @@ import java.util.zip.InflaterInputStream
 import kotlin.math.abs
 
 /**
- * Self-contained regression suite for the pure-Kotlin 101-protocol air-conditioner engine.
+ * Self-contained regression suite for the pure-Kotlin 103-protocol air-conditioner engine.
  *
- * Covers golden SHA-256 waveform digests across all 101 protocols, 914 remote bindings,
+ * Covers golden SHA-256 waveform digests across all 103 protocols, 917 remote bindings,
  * `catalog_v1.db` pairing signal consistency, `POWER_ON` single- vs dual-frame policies,
- * all 39 timer protocols (including scheduled startup and mixed active timers), all extended
+ * all 44 timer protocols (including scheduled startup and mixed active timers), all extended
  * actions declared in `ac_features.json`, temperature invariance, raw capture matching, and
  * cleanup of obsolete `ac_states_v2.db` files.
  */
@@ -60,8 +60,8 @@ class AcProtocolEngineRegressionTest {
         listOf(File("."), File("..")).first { File(it, "settings.gradle.kts").isFile }
 
     @Test
-    fun goldenDigestsAndValidStateCountsMatchAcrossAll101Protocols() {
-        assertEquals(101, GOLDEN_PROTOCOLS.size)
+    fun goldenDigestsAndValidStateCountsMatchAcrossAll103Protocols() {
+        assertEquals(103, GOLDEN_PROTOCOLS.size)
         assertArrayEquals(GOLDEN_PROTOCOLS.map { it.protocolId }.toIntArray(), AcProtocolEngine.allProtocolIds)
 
         val basicActions = AcAction.entries.take(7)
@@ -127,8 +127,8 @@ class AcProtocolEngineRegressionTest {
             assertEquals("Golden waveform digest mismatch on P${golden.protocolId}", golden.digestHex24, actualHex24)
         }
 
-        assertEquals(846_240, totalValidStates)
-        assertEquals(2_160, totalUnavailableStates)
+        assertEquals(861_360, totalValidStates)
+        assertEquals(3_840, totalUnavailableStates)
     }
 
     @Test
@@ -140,9 +140,9 @@ class AcProtocolEngineRegressionTest {
         val modesJson = indexRoot.getValue("modes").jsonObject
         val featuresJson = Json.parseToJsonElement(File(assetsDir, "ac_features.json").readText()).jsonObject
 
-        assertEquals(914, remotesJson.size)
-        assertEquals(101, modesJson.size)
-        assertEquals(101, featuresJson.size)
+        assertEquals(917, remotesJson.size)
+        assertEquals(103, modesJson.size)
+        assertEquals(103, featuresJson.size)
 
         val app = RuntimeEnvironment.getApplication()
         val store = AcSignalStore(app)
@@ -153,7 +153,7 @@ class AcProtocolEngineRegressionTest {
             assertTrue(remoteId in store.remoteIdsForProtocol(expectedPid))
         }
 
-        val fullStateSingleFramePowerOn = setOf(35, 47, 155, 637, 642, 652, 653, 672)
+        val fullStateSingleFramePowerOn = setOf(35, 47, 155, 637, 642, 652, 653, 672, 756, 757)
         for (pid in AcProtocolEngine.allProtocolIds) {
             val expectedModeIds = modesJson.getValue("$pid").jsonArray.map { it.jsonPrimitive.int }.toSet()
             val expectedModes = AcMode.entries.filter { it.nativeValue in expectedModeIds }
@@ -287,7 +287,7 @@ class AcProtocolEngineRegressionTest {
                 }
             }
         }
-        assertEquals(42, timerProtocolCount)
+        assertEquals(44, timerProtocolCount)
         assertTrue(extendedActionPairs >= 370)
     }
 
@@ -705,6 +705,257 @@ class AcProtocolEngineRegressionTest {
     }
 
     @Test
+    fun batch3FujitsuArrah2eAndTechnibelMatchUpstreamAndCatalogBitForBit(): Unit = runBlocking {
+        val root = locateRepoRoot()
+        val catalogFile = File(root, "app/src/main/assets/catalog_v1.db")
+        val store = AcSignalStore(RuntimeEnvironment.getApplication())
+
+        fun decodeLsb(pulses: IntArray, bitCount: Int): IntArray = IntArray(bitCount / 8) { byteIdx ->
+            var v = 0
+            for (b in 0 until 8) {
+                val pulseIdx = 3 + (byteIdx * 8 + b) * 2
+                if (pulses[pulseIdx] > 800) v = v or (1 shl b)
+            }
+            v
+        }
+
+        fun decodeMsb(pulses: IntArray, bitCount: Int): IntArray = IntArray(bitCount / 8) { byteIdx ->
+            var v = 0
+            for (b in 0 until 8) {
+                val pulseIdx = 3 + (byteIdx * 8 + b) * 2
+                if (pulses[pulseIdx] > 1000) v = v or (1 shl (7 - b))
+            }
+            v
+        }
+
+        // --- 1. Protocol 756: IRFujitsuAC ARRAH2E (16B long + 7B/115p short power-off) ---
+        assertEquals(756, store.protocolFor("R_spec_air_24_open_1"))
+        assertEquals(756, store.protocolFor("R_spec_air_24_open_2"))
+        val p756Actions = store.availableActions(756)
+        assertEquals(
+            setOf(
+                AcAction.POWER_ON, AcAction.POWER_OFF, AcAction.TEMP_UP, AcAction.TEMP_DOWN,
+                AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING,
+                AcAction.QUIET, AcAction.TIMER
+            ),
+            p756Actions
+        )
+        assertEquals(AcMode.entries, store.supportedModes(756))
+
+        // Upstream golden vectors from IRremoteESP8266 test/ir_Fujitsu_test.cpp.
+        val fujDefault = store.encode(
+            756,
+            AcSettings(powerOn = true, temperature = 24, mode = AcMode.COOL, fanSpeed = AcFanSpeed.HIGH, isSwingOn = true, horizontalSwingOn = true),
+            AcAction.POWER_ON
+        ).single()
+        assertEquals(259, fujDefault.patternMicros.size)
+        assertArrayEquals(
+            intArrayOf(0x14, 0x63, 0x00, 0x10, 0x10, 0xFE, 0x09, 0x30, 0x81, 0x01, 0x31, 0x00, 0x00, 0x00, 0x20, 0xFD),
+            decodeLsb(fujDefault.patternMicros, 128)
+        )
+
+        val fujOff = store.encode(756, AcSettings(powerOn = false), AcAction.POWER_OFF).single()
+        assertEquals(115, fujOff.patternMicros.size)
+        assertArrayEquals(
+            intArrayOf(0x14, 0x63, 0x00, 0x10, 0x10, 0x02, 0xFD),
+            decodeLsb(fujOff.patternMicros, 56)
+        )
+
+        val fujSwingHQuiet = store.encode(
+            756,
+            AcSettings(powerOn = true, temperature = 25, mode = AcMode.COOL, fanSpeed = AcFanSpeed.AUTO, horizontalSwingOn = true, quietOn = true),
+            AcAction.QUIET
+        ).single()
+        assertArrayEquals(
+            intArrayOf(0x14, 0x63, 0x00, 0x10, 0x10, 0xFE, 0x09, 0x30, 0x90, 0x01, 0x24, 0x00, 0x00, 0x00, 0x20, 0xFB),
+            decodeLsb(fujSwingHQuiet.patternMicros, 128)
+        )
+
+        val fujFanMed = store.encode(
+            756,
+            AcSettings(powerOn = true, temperature = 20, mode = AcMode.FAN, fanSpeed = AcFanSpeed.MEDIUM, horizontalSwingOn = true),
+            AcAction.FAN
+        ).single()
+        assertArrayEquals(
+            intArrayOf(0x14, 0x63, 0x00, 0x10, 0x10, 0xFE, 0x09, 0x30, 0x40, 0x03, 0x22, 0x00, 0x00, 0x00, 0x20, 0x4B),
+            decodeLsb(fujFanMed.patternMicros, 128)
+        )
+
+        val fujOffTimer30 = store.encode(
+            756,
+            AcSettings(powerOn = true, temperature = 26, mode = AcMode.AUTO, fanSpeed = AcFanSpeed.HIGH).apply(AcAction.TIMER, 30),
+            AcAction.TIMER
+        ).single()
+        assertArrayEquals(
+            intArrayOf(0x14, 0x63, 0x00, 0x10, 0x10, 0xFE, 0x09, 0x30, 0xA0, 0x20, 0x01, 0x1E, 0x08, 0x00, 0x20, 0xC9),
+            decodeLsb(fujOffTimer30.patternMicros, 128)
+        )
+
+        val fujOffTimer11h = store.encode(
+            756,
+            AcSettings(powerOn = true, temperature = 26, mode = AcMode.AUTO, fanSpeed = AcFanSpeed.HIGH).apply(AcAction.TIMER, 660),
+            AcAction.TIMER
+        ).single()
+        assertArrayEquals(
+            intArrayOf(0x14, 0x63, 0x00, 0x10, 0x10, 0xFE, 0x09, 0x30, 0xA0, 0x20, 0x01, 0x94, 0x0A, 0x00, 0x20, 0x51),
+            decodeLsb(fujOffTimer11h.patternMicros, 128)
+        )
+
+        val fujOnTimer8h30 = decodeLsb(
+            store.encode(
+                756,
+                AcSettings(powerOn = false, temperature = 26, mode = AcMode.AUTO, fanSpeed = AcFanSpeed.HIGH).apply(AcAction.TIMER, 510),
+                AcAction.TIMER
+            ).single().patternMicros,
+            128
+        )
+        assertEquals(0x30, fujOnTimer8h30[9])
+        assertEquals(0xE0, fujOnTimer8h30[12])
+        assertEquals(0x9F, fujOnTimer8h30[13])
+        assertEquals((-fujOnTimer8h30.slice(7..14).sum()) and 0xFF, fujOnTimer8h30[15])
+
+        // --- 2. Protocol 757: IRTechnibelAc (7B MSB, 56b, 115p) ---
+        assertEquals(757, store.protocolFor("R_spec_air_22796_open_1"))
+        assertEquals(listOf(AcMode.COOL, AcMode.HEAT, AcMode.DRY, AcMode.FAN), store.supportedModes(757))
+        assertEquals(
+            setOf(
+                AcAction.POWER_ON, AcAction.POWER_OFF, AcAction.TEMP_UP, AcAction.TEMP_DOWN,
+                AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.SLEEP, AcAction.TIMER
+            ),
+            store.availableActions(757)
+        )
+        assertFalse(store.supportsAction(757, AcSettings(powerOn = false, mode = AcMode.COOL, timerMinutes = 60), AcAction.TIMER))
+
+        // Upstream golden vector from IRremoteESP8266 test/ir_Technibel_test.cpp (ConstructKnownState).
+        val techKnown = decodeMsb(
+            store.encode(
+                757,
+                AcSettings(powerOn = true, temperature = 18, mode = AcMode.COOL, fanSpeed = AcFanSpeed.MEDIUM, isSwingOn = true),
+                AcAction.POWER_ON
+            ).single().patternMicros,
+            56
+        )
+        assertArrayEquals(intArrayOf(0x18, 0x81, 0x22, 0x12, 0x00, 0x00, 0x4B), techKnown)
+
+        // Dry mode forces Fan=LOW even when caller sets HIGH.
+        val techDry = decodeMsb(
+            store.encode(757, AcSettings(powerOn = true, temperature = 22, mode = AcMode.DRY, fanSpeed = AcFanSpeed.HIGH), AcAction.FAN).single().patternMicros,
+            56
+        )
+        assertEquals(0x01, techDry[2] and 0x07)
+
+        // Sleep and 23h power-off timer set exact bits & checksum.
+        val techSleepTimer = decodeMsb(
+            store.encode(
+                757,
+                AcSettings(powerOn = true, temperature = 24, mode = AcMode.HEAT, fanSpeed = AcFanSpeed.MEDIUM, sleepOn = true).apply(AcAction.TIMER, 23 * 60),
+                AcAction.TIMER
+            ).single().patternMicros,
+            56
+        )
+        assertEquals(0xC8, techSleepTimer[1])
+        assertEquals(0x92, techSleepTimer[2])
+        assertEquals(23, techSleepTimer[4])
+        assertEquals(((techSleepTimer.slice(1..5).sum().inv()) + 1) and 0xFF, techSleepTimer[6])
+
+        // --- 3. Cross-check catalog_v1.db frames for all 3 migrated remotes ---
+        SQLiteDatabase.openDatabase(catalogFile.path, null, SQLiteDatabase.OPEN_READONLY).use { catDb ->
+            fun loadKeyRows(remoteId: String) = Json.parseToJsonElement(
+                InflaterInputStream(
+                    ByteArrayInputStream(
+                        catDb.rawQuery("SELECT data FROM key_sets WHERE remote_id=? AND legacy=0", arrayOf(remoteId)).use { c ->
+                            assertTrue(c.moveToFirst())
+                            c.getBlob(0)
+                        }
+                    )
+                ).bufferedReader().use { it.readText() }
+            ).jsonArray
+
+            fun loadPulses(signalId: String): IntArray = catDb.rawQuery(
+                "SELECT pulses FROM signals WHERE signal_id=?",
+                arrayOf(signalId)
+            ).use { c ->
+                assertTrue("Missing $signalId", c.moveToFirst())
+                InflaterInputStream(ByteArrayInputStream(c.getBlob(0))).bufferedReader().use { it.readText() }
+                    .split(',').mapNotNull { it.trim().toIntOrNull()?.let(::abs) }.toIntArray()
+            }
+
+            // Fujitsu open_1 & open_2 share identical wire bytes; 186/187 match ARRAH2E (min-heat 10C excluded).
+            val modeByFuj = mapOf(1 to AcMode.COOL, 2 to AcMode.DRY, 3 to AcMode.FAN, 4 to AcMode.HEAT)
+            val fanByFuj = mapOf(0 to (AcFanSpeed.AUTO to false), 1 to (AcFanSpeed.HIGH to false), 2 to (AcFanSpeed.MEDIUM to false), 3 to (AcFanSpeed.LOW to false), 4 to (AcFanSpeed.AUTO to true))
+            val open1Bytes = loadKeyRows("R_spec_air_24_open_1").map { it.jsonArray[1].jsonPrimitive.content to loadPulses(it.jsonArray[2].jsonPrimitive.content) }
+            val open2Bytes = loadKeyRows("R_spec_air_24_open_2").map { it.jsonArray[1].jsonPrimitive.content to loadPulses(it.jsonArray[2].jsonPrimitive.content) }
+            assertEquals(187, open1Bytes.size)
+            assertEquals(187, open2Bytes.size)
+            var fujMatched = 0
+            for (i in open1Bytes.indices) {
+                val (lbl1, p1) = open1Bytes[i]
+                val p2 = open2Bytes[i].second
+                val d1 = decodeLsb(p1, if (p1.size == 115) 56 else 128)
+                val d2 = decodeLsb(p2, if (p2.size == 115) 56 else 128)
+                assertArrayEquals("open_1 vs open_2 wire bytes differ at $lbl1", d1, d2)
+                if (lbl1 == "关机") {
+                    assertArrayEquals(d1, decodeLsb(fujOff.patternMicros, 56))
+                    fujMatched++
+                    continue
+                }
+                if (d1[9] == 0x0B) continue // 10C min-heat special mode outside 16..30C AcSettings.
+                val powerBit = (d1[8] and 1) == 1
+                val tempC = (d1[8] ushr 2) / 4 + 16
+                val mode = modeByFuj.getValue(d1[9])
+                val (fan, quiet) = fanByFuj.getValue(d1[10])
+                val settings = AcSettings(powerOn = true, temperature = tempC, mode = mode, fanSpeed = fan, quietOn = quiet)
+                val action = when {
+                    powerBit -> AcAction.POWER_ON
+                    quiet -> AcAction.QUIET
+                    else -> AcAction.TEMP_UP
+                }
+                assertArrayEquals(
+                    "Fujitsu P756 mismatch on $lbl1",
+                    d1,
+                    decodeLsb(store.encode(756, settings, action).single().patternMicros, 128)
+                )
+                fujMatched++
+            }
+            assertEquals(186, fujMatched)
+
+            // Technibel R_spec_air_22796_open_1: 36/36 frames match P757 byte-for-byte.
+            val techRows = loadKeyRows("R_spec_air_22796_open_1")
+            assertEquals(36, techRows.size)
+            val modeByTech = mapOf(1 to AcMode.COOL, 2 to AcMode.DRY, 4 to AcMode.FAN, 8 to AcMode.HEAT)
+            val fanByTech = mapOf(1 to AcFanSpeed.LOW, 2 to AcFanSpeed.MEDIUM, 4 to AcFanSpeed.HIGH)
+            var techMatched = 0
+            for (el in techRows) {
+                val arr = el.jsonArray
+                val lbl = arr[1].jsonPrimitive.content
+                val exp = decodeMsb(loadPulses(arr[2].jsonPrimitive.content), 56)
+                val power = (exp[1] and 0x80) != 0
+                val mode = modeByTech.getValue(exp[1] and 0x0F)
+                val fan = fanByTech.getValue(exp[2] and 0x07)
+                val swing = (exp[2] and 0x20) != 0
+                val tempC = exp[3] and 0x7F
+                val action = when {
+                    !power -> AcAction.POWER_OFF
+                    (exp[1] and 0x20) != 0 -> AcAction.TEMP_UP
+                    (exp[1] and 0x10) != 0 -> AcAction.FAN
+                    else -> AcAction.MODE
+                }
+                val actual = decodeMsb(
+                    store.encode(
+                        757,
+                        AcSettings(powerOn = power, temperature = tempC, mode = mode, fanSpeed = fan, isSwingOn = swing),
+                        action
+                    ).single().patternMicros,
+                    56
+                )
+                assertArrayEquals("Technibel P757 mismatch on $lbl", exp, actual)
+                techMatched++
+            }
+            assertEquals(36, techMatched)
+        }
+    }
+
+    @Test
     fun temperatureInvarianceRawSignalMatchingDefensiveCloningAndLegacyDbCleanupWorkOffline(): Unit = runBlocking {
         val app = RuntimeEnvironment.getApplication()
         val store = AcSignalStore(app)
@@ -873,7 +1124,9 @@ class AcProtocolEngineRegressionTest {
         GoldenProtocol(677, 38000, 8400, "51c46a657389eec0c3f3e849"),
         GoldenProtocol(678, 38000, 8400, "4cde957833c9a04879547087"),
         GoldenProtocol(679, 38000, 8400, "6d945e7b2aef7dfddd04bd8f"),
-        GoldenProtocol(755, 38000, 8400, "42be9b6f32cb588ef714b7fb")
+        GoldenProtocol(755, 38000, 8400, "42be9b6f32cb588ef714b7fb"),
+        GoldenProtocol(756, 38000, 8400, "0255521fa40604cca1893cd0"),
+        GoldenProtocol(757, 38000, 6720, "446ef2a3aeef6b4b8cfb2d4e")
         )
     }
 }

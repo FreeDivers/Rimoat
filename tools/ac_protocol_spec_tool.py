@@ -80,6 +80,8 @@ CHECKSUM_KIND_NAMES: dict[int, str] = {
     31: "CS_COOLIX_BLOCKS",
     32: "CS_MSB_XOR_LAST",
     33: "CS_TOSHIBA_9BX2",
+    34: "CS_FUJITSU_ARRAH2E",
+    35: "CS_TECHNIBEL_56",
 }
 
 

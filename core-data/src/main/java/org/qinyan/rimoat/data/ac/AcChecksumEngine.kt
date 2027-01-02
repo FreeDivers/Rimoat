@@ -44,6 +44,8 @@ internal object AcChecksumEngine {
     const val CS_COOLIX_BLOCKS: Int = 31
     const val CS_MSB_XOR_LAST: Int = 32
     const val CS_TOSHIBA_9BX2: Int = 33
+    const val CS_FUJITSU_ARRAH2E: Int = 34
+    const val CS_TECHNIBEL_56: Int = 35
 
     fun apply(kind: Int, bits: ByteArray, actionOrdinal: Int, modeNative: Int): ByteArray {
         val nb = bits.size
@@ -290,6 +292,21 @@ internal object AcChecksumEngine {
                 if (bs.size == 18) {
                     bs[8] = bs[4] xor bs[5] xor bs[6] xor bs[7]
                     for (k in 0 until 9) bs[9 + k] = bs[k]
+                }
+                AcPhysicalModulator.bytesMsbToBits(bs, nb)
+            }
+            CS_FUJITSU_ARRAH2E -> {
+                val bs = AcPhysicalModulator.bitsToBytesLsb(bits)
+                when (nb) {
+                    128 -> bs[15] = (-sumRange(bs, 7, 15)) and 0xFF
+                    56 -> bs[6] = bs[5] xor 0xFF
+                }
+                AcPhysicalModulator.bytesLsbToBits(bs, nb)
+            }
+            CS_TECHNIBEL_56 -> {
+                val bs = AcPhysicalModulator.bitsToBytesMsb(bits)
+                if (bs.size == 7) {
+                    bs[6] = ((sumRange(bs, 1, 6).inv()) + 1) and 0xFF
                 }
                 AcPhysicalModulator.bytesMsbToBits(bs, nb)
             }

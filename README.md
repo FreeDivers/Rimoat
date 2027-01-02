@@ -59,7 +59,7 @@ Rimoat 采用离线优先的 11 模块分层架构（见 [settings.gradle.kts](s
 遥控器、房间、红外码库与偏好数据 100% 本地离线保存在设备端，无云端账号、无后台统计或数据上传。应用声明的网络（`INTERNET`）与安装（`REQUEST_INSTALL_PACKAGES`）权限仅用于用户在「设置 -> 检查更新」中手动检查并安装 GitHub Releases 新版本（默认仅直连 GitHub 官方地址；仅在直连失败且经用户弹窗明确确认后，才通过展示的第三方代理镜像重试）：
 
 - **Room 数据库（`rimoat.db`，WAL 模式）**：遥控器、回收站、房间与存储元数据的权威存储；旧版 JSON 文件在首次升级时由 `LegacyJsonToRoomMigrator` 原子迁移入库。
-- **离线只读码库资产**：`app/src/main/assets/` 下的 `catalog_v1.db`（经 Git LFS 跟踪，含繁体品牌名 `name_tw` 与本地化键名映射；开源扩展部分整合自 `Lucaslhm/Flipper-IRDB`、`lirc-remotes`、`smartHomeHub/SmartIR`、`bengtmartensson/GirrLib` 与 `irext/database`（`MIT`））、`ac_index.json` 与 `ac_features.json`，配合 `:core-data` 纯 Kotlin 参数化空调编码引擎离线生成全部 101 套空调协议的基础状态、定时与扩展动作波形。
+- **离线只读码库资产**：`app/src/main/assets/` 下的 `catalog_v1.db`（经 Git LFS 跟踪，含繁体品牌名 `name_tw` 与本地化键名映射；开源扩展部分整合自 `Lucaslhm/Flipper-IRDB`、`lirc-remotes`、`smartHomeHub/SmartIR`、`bengtmartensson/GirrLib` 与 `irext/database`（`MIT`））、`ac_index.json` 与 `ac_features.json`，配合 `:core-data` 纯 Kotlin 参数化空调编码引擎离线生成全部 103 套空调协议的基础状态、定时与扩展动作波形。
 - **JSON 与轻量偏好**：外部备份（`RemoteBackup` JSON v2，导出前执行与导入一致的容量与往返校验；另支持 Flipper `.ir` / Pronto Hex / LIRC 导入导出）、导入撤销快照（`migration/before-import.json`）、非阻塞追加式命令日志（`remote-commands.json` + `.log`）、小组件配置（`widgets.json`）、串口配置（`serial_ir.json`）、学习草稿（`wizard-drafts/`）以及 `SharedPreferences`（外观、冷启动、触控板、发射源与 Android 12 及以下语言）。
 
 详细界面规范与外设协议分别见 [DESIGN.md](DESIGN.md) 与 [docs/USB_IR_PROTOCOLS.md](docs/USB_IR_PROTOCOLS.md)。

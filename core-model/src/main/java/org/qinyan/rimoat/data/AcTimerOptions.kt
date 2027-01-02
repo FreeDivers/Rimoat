@@ -13,17 +13,19 @@ object AcTimerOptions {
         listOf(640, 641, 650, 656, 658).forEach { put(it, mixedHours) }
         listOf(634, 635).forEach { put(it, (10..1430 step 10).toList()) }
         put(645, (1..720).toList())
+        put(756, (1..720).toList())
         put(647, (60..1380 step 60).toList())
         // Power-on half-hour entries alias whole-hour frames in this protocol.
         put(657, (60..1380 step 60).toList())
         put(660, (60..720 step 60).toList())
+        put(757, (60..1440 step 60).toList())
         put(667, (60..1440).toList())
         // Protocol 670 encodes full 0..1440-minute timer schedules in pure Kotlin.
         put(670, minute)
         put(671, (15..1440 step 15).toList())
         put(673, (60..420 step 60).toList())
     }.mapValues { (_, durations) -> listOf(0) + durations }
-    private val powerOnOnly = setOf(637, 660, 668, 673)
+    private val powerOnOnly = setOf(637, 660, 668, 673, 757)
     // Protocols whose timer command uses a dedicated frame layout that cannot embed timer durations in non-timer frames.
     private val dedicatedTimerCommandProtocols = setOf(670)
 
