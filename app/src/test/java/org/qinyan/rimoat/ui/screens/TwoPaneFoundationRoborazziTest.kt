@@ -162,11 +162,15 @@ class TwoPaneFoundationRoborazziTest {
         compose.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) {
             SettingsScreen(vm.settings, {}, onAboutClick = { aboutClicks++ }, backupViewModel = vm.backup)
         } }
-        val rooms = app.getString(R.string.settings_group_rotation)
-        val initialRight = compose.onNodeWithText(rooms).fetchSemanticsNode().boundsInRoot
+        val rotation = app.getString(R.string.settings_group_rotation)
+        val backupHeader = app.getString(R.string.settings_group_data)
+        val initialRight = compose.onNodeWithText(rotation).fetchSemanticsNode().boundsInRoot
         capture("settings_480_before")
+        scrollPane("two_pane_primary").performScrollToNode(hasText(backupHeader))
+        compose.onNodeWithText(backupHeader).performClick()
+        compose.waitForIdle()
         scrollPane("two_pane_primary").performScrollToNode(hasText(app.getString(R.string.settings_backup_all)))
-        assertEquals(initialRight, compose.onNodeWithText(rooms).fetchSemanticsNode().boundsInRoot)
+        assertEquals(initialRight, compose.onNodeWithText(rotation).fetchSemanticsNode().boundsInRoot)
         scrollPane("two_pane_secondary").performScrollToNode(hasText(app.getString(R.string.settings_about)))
         compose.onNodeWithText(app.getString(R.string.settings_about)).assertIsDisplayed().performClick()
         assertEquals(1, aboutClicks)
@@ -219,6 +223,10 @@ class TwoPaneFoundationRoborazziTest {
         compose.onNodeWithText(app.getString(R.string.color_mode_dark)).assertIsDisplayed().performClick()
         compose.waitForIdle()
         assertEquals(AppColorMode.DARK, vm.settings.colorMode.value)
+        val backupHeader = app.getString(R.string.settings_group_data)
+        scrollPane("two_pane_primary").performScrollToNode(hasText(backupHeader))
+        compose.onNodeWithText(backupHeader).performClick()
+        compose.waitForIdle()
         scrollPane("two_pane_primary").performScrollToNode(hasText(app.getString(R.string.settings_backup_all)))
         scrollPane("two_pane_secondary").performScrollToNode(hasText(app.getString(R.string.settings_about)))
         compose.onNodeWithText(app.getString(R.string.settings_about)).assertIsDisplayed()

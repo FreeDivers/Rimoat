@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_group_appearance">外観</string>
-    <string name="settings_group_remotes">リモコン</string>
+    <string name="settings_group_controls">リモコンと操作</string>
+    <string name="settings_group_management">データと管理</string>
     <string name="settings_group_data">バックアップと読み込み</string>
     <string name="settings_group_rotation">画面の回転</string>
     <string name="settings_group_application">アプリ</string>
+    <string name="settings_usb_permission_section">権限</string>
     <string name="settings_rotation_direction">回転方向</string>
     <string name="rotation_direction_reverse_portrait">上下反転</string>
     <string name="rotation_direction_sensor_portrait">双方向縦</string>

@@ -316,18 +316,31 @@ class ExternalUsbPermissionRoborazziTest {
             }
             composeRule.waitForIdle()
 
+            val channelTitle = app.getString(R.string.control_ir_channel)
+            val sectionTitle = app.getString(R.string.settings_usb_permission_section)
             val title = app.getString(R.string.settings_usb_permission_mode)
             val askLabel = app.getString(R.string.settings_usb_permission_ask_every_time)
             val autoLabel = app.getString(R.string.settings_usb_permission_auto_request)
             val neverLabel = app.getString(R.string.settings_usb_permission_never_ask)
-            val row = composeRule.onNodeWithText(title)
+
+            // USB permission mode moves out of the top-level settings list into the transmitter sheet.
+            composeRule.onNodeWithText(title).assertDoesNotExist()
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(channelTitle))
+            composeRule.onNodeWithText(channelTitle).performClick()
+            composeRule.waitForIdle()
+
+            val sheet = isDialog()
+            val sheetScroll = composeRule.onNode(hasScrollAction() and hasAnyAncestor(sheet))
+            val row = composeRule.onNode(hasText(title) and hasAnyAncestor(sheet))
             val popup = isPopup()
             val askOption = composeRule.onNode(hasText(askLabel) and hasAnyAncestor(popup))
             val autoOption = composeRule.onNode(hasText(autoLabel) and hasAnyAncestor(popup))
             val neverOption = composeRule.onNode(hasText(neverLabel) and hasAnyAncestor(popup))
 
-            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(title))
-            composeRule.onNode(hasText(title) and hasText(neverLabel)).assertIsDisplayed()
+            sheetScroll.performScrollToNode(hasText(sectionTitle))
+            composeRule.onNode(hasText(sectionTitle) and hasAnyAncestor(sheet)).assertIsDisplayed()
+            sheetScroll.performScrollToNode(hasText(title))
+            composeRule.onNode(hasText(title) and hasText(neverLabel) and hasAnyAncestor(sheet)).assertIsDisplayed()
 
             row.performClick()
             neverOption.assertIsSelected()
@@ -342,10 +355,10 @@ class ExternalUsbPermissionRoborazziTest {
 
             askOption.performClick()
             composeRule.onNode(popup).assertDoesNotExist()
-            composeRule.onNode(hasText(title) and hasText(askLabel)).assertIsDisplayed()
+            composeRule.onNode(hasText(title) and hasText(askLabel) and hasAnyAncestor(sheet)).assertIsDisplayed()
             assertEquals(ExternalUsbPermissionMode.ASK_EVERY_TIME, themePreferences.externalUsbPermissionMode.value)
             screenshotErrors.checkSucceeds {
-                composeRule.onRoot().captureRoboImage(
+                composeRule.onNode(sheet).captureRoboImage(
                     "src/test/screenshots/external_usb_permission_settings_restored.webp",
                     roborazziOptions = screenshotOptions
                 )
@@ -355,14 +368,14 @@ class ExternalUsbPermissionRoborazziTest {
             askOption.assertIsSelected()
             autoOption.performClick()
             composeRule.onNode(popup).assertDoesNotExist()
-            composeRule.onNode(hasText(title) and hasText(autoLabel)).assertIsDisplayed()
+            composeRule.onNode(hasText(title) and hasText(autoLabel) and hasAnyAncestor(sheet)).assertIsDisplayed()
             assertEquals(ExternalUsbPermissionMode.AUTO_REQUEST, themePreferences.externalUsbPermissionMode.value)
 
             row.performClick()
             autoOption.assertIsSelected()
             neverOption.performClick()
             composeRule.onNode(popup).assertDoesNotExist()
-            composeRule.onNode(hasText(title) and hasText(neverLabel)).assertIsDisplayed()
+            composeRule.onNode(hasText(title) and hasText(neverLabel) and hasAnyAncestor(sheet)).assertIsDisplayed()
             assertEquals(ExternalUsbPermissionMode.NEVER_ASK, themePreferences.externalUsbPermissionMode.value)
         } finally {
             transmitterManager.release()

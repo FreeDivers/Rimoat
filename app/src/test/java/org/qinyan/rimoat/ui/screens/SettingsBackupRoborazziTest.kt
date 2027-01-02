@@ -158,6 +158,7 @@ class SettingsBackupRoborazziTest {
                     .appendPath(file.name).build()
                 Shadows.shadowOf(app.contentResolver).registerInputStreamSupplier(inputUri) { file.inputStream() }
                 val action = app.getString(if (file == irFile) R.string.migration_ir_import else R.string.settings_import_backup)
+                expandBackupSection(app)
                 composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(action))
                 composeRule.onNodeWithText(action).performScrollTo().assertIsDisplayed().performClick()
                 if (file == irFile) {
@@ -240,6 +241,7 @@ class SettingsBackupRoborazziTest {
             showSettings(viewModel, picker)
 
             val backupAllLabel = app.getString(R.string.settings_backup_all)
+            expandBackupSection(app)
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(backupAllLabel))
             composeRule.onNodeWithText(backupAllLabel).assertIsDisplayed()
             screenshotDifferences.collectScreenshotDifference {
@@ -331,6 +333,7 @@ class SettingsBackupRoborazziTest {
             val backupAllLabel = app.getString(R.string.settings_backup_all)
             val warningId = R.string.backup_export_write_failed
             val warning = app.getString(warningId)
+            expandBackupSection(app)
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(backupAllLabel))
             composeRule.onNodeWithText(warning).assertDoesNotExist()
             screenshotDifferences.collectScreenshotDifference {
@@ -416,6 +419,7 @@ class SettingsBackupRoborazziTest {
             Shadows.shadowOf(app.contentResolver).registerInputStreamSupplier(inputUri) { backupFile.inputStream() }
 
             val importAction = app.getString(R.string.settings_import_backup)
+            expandBackupSection(app)
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(importAction))
             composeRule.onNodeWithText(importAction).performClick()
             composeRule.runOnIdle { picker.select(inputUri) }
@@ -714,6 +718,7 @@ class SettingsBackupRoborazziTest {
             showSettings(viewModel, picker)
 
             val backupAllLabel = app.getString(R.string.settings_backup_all)
+            expandBackupSection(app)
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(backupAllLabel))
             composeRule.onNodeWithText(backupAllLabel).performScrollTo().assertIsDisplayed().performClick()
             assertTrue(picker.launchedContract is ActivityResultContracts.CreateDocument)
@@ -764,6 +769,7 @@ class SettingsBackupRoborazziTest {
             Shadows.shadowOf(app.contentResolver).registerInputStreamSupplier(inputUri) { outputFile.inputStream() }
 
             val importAction = app.getString(R.string.settings_import_backup)
+            expandBackupSection(app)
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(importAction))
             composeRule.onNodeWithText(importAction).performScrollTo().assertIsDisplayed().performClick()
             composeRule.runOnIdle { picker.select(inputUri) }
@@ -861,6 +867,7 @@ class SettingsBackupRoborazziTest {
             Shadows.shadowOf(app.contentResolver).registerInputStreamSupplier(inputUri) { backupFile.inputStream() }
 
             val importAction = app.getString(R.string.settings_import_backup)
+            expandBackupSection(app)
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(importAction))
             composeRule.onNodeWithText(importAction).performScrollTo().performClick()
             composeRule.runOnIdle { picker.select(inputUri) }
@@ -943,6 +950,7 @@ class SettingsBackupRoborazziTest {
         val uri = Uri.parse("content://org.qinyan.rimoat.test.backups/" + if (infrared) "Remote.ir" else "Review.json")
         Shadows.shadowOf(app.contentResolver).registerInputStreamSupplier(uri) { text.byteInputStream() }
         val action = app.getString(if (infrared) R.string.migration_ir_import else R.string.settings_import_backup)
+        expandBackupSection(app)
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(action))
         composeRule.onNodeWithText(action).performScrollTo().assertIsDisplayed().performClick()
         if (infrared) composeRule.onNodeWithText(app.getString(R.string.migration_choose_file)).performClick()
@@ -1157,6 +1165,7 @@ class SettingsBackupRoborazziTest {
             val (sentinelUri, sentinelOpens) = registerTrackedExportUri(app, sentinelFile, sentinelFile.name)
 
             val backupAllLabel = app.getString(R.string.settings_backup_all)
+            expandBackupSection(app)
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(backupAllLabel))
             composeRule.onNodeWithText(backupAllLabel).performScrollTo().assertIsDisplayed().performClick()
             assertTrue(picker.launchedContract is ActivityResultContracts.CreateDocument)
@@ -1229,6 +1238,7 @@ class SettingsBackupRoborazziTest {
             val (sentinelUri, sentinelOpens) = registerTrackedExportUri(app, sentinelFile, sentinelFile.name)
 
             val backupAllLabel = app.getString(R.string.settings_backup_all)
+            expandBackupSection(app)
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(backupAllLabel))
             composeRule.onNodeWithText(backupAllLabel).performScrollTo().assertIsDisplayed().performClick()
             composeRule.runOnIdle { picker.select(sentinelUri) }
@@ -1295,6 +1305,7 @@ class SettingsBackupRoborazziTest {
             val (sentinelUri, sentinelOpens) = registerTrackedExportUri(app, sentinelFile, sentinelFile.name)
 
             val backupAllLabel = app.getString(R.string.settings_backup_all)
+            expandBackupSection(app)
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(backupAllLabel))
             composeRule.onNodeWithText(backupAllLabel).performScrollTo().assertIsDisplayed().performClick()
             composeRule.runOnIdle { picker.select(sentinelUri) }
@@ -1449,6 +1460,10 @@ class SettingsBackupRoborazziTest {
             composeRule.waitForIdle()
 
             val undoAction = app.getString(R.string.backup_undo_action_title)
+            val backupHeader = app.getString(R.string.settings_group_data)
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(backupHeader))
+            composeRule.onNodeWithText(undoAction).assertDoesNotExist()
+            expandBackupSection(app)
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(undoAction))
             composeRule.onNodeWithText(undoAction).performScrollTo().assertIsDisplayed()
             captureUndoScreen("settings_row")
@@ -1599,6 +1614,7 @@ class SettingsBackupRoborazziTest {
             composeRule.waitForIdle()
 
             val undoAction = app.getString(R.string.backup_undo_action_title)
+            expandBackupSection(app)
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(undoAction))
             composeRule.onNodeWithText(undoAction).performScrollTo().assertIsDisplayed().performClick()
             awaitTransfer(fixture2)
@@ -1835,6 +1851,7 @@ class SettingsBackupRoborazziTest {
             }
 
             val undoAction = app.getString(R.string.backup_undo_action_title)
+            expandBackupSection(app)
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(undoAction))
             composeRule.onNodeWithText(undoAction).performScrollTo().performClick()
             awaitTransfer(fixture)
@@ -1943,6 +1960,16 @@ class SettingsBackupRoborazziTest {
         screenshotDifferences.collectScreenshotDifference {
             composeRule.onNode(isDialog()).captureToImage().asAndroidBitmap().captureRoboImage("src/test/screenshots/import_dialog_$name.webp",
                 roborazziOptions = screenshotOptions)
+        }
+    }
+
+    private fun expandBackupSection(app: Application) {
+        val header = app.getString(R.string.settings_group_data)
+        val firstAction = app.getString(R.string.settings_backup_all)
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(header))
+        if (composeRule.onAllNodesWithText(firstAction).fetchSemanticsNodes().isEmpty()) {
+            composeRule.onNodeWithText(header).performClick()
+            composeRule.waitForIdle()
         }
     }
 

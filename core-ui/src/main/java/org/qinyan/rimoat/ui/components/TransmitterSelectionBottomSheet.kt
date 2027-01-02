@@ -66,7 +66,8 @@ import kotlinx.coroutines.launch
 fun TransmitterSelectionBottomSheet(
     transmitterManager: IrTransmitterManager,
     sheetState: SheetState,
-    onDismissRequest: () -> Unit
+    onDismissRequest: () -> Unit,
+    extraSettings: (@Composable () -> Unit)? = null
 ) {
     var showSerialSettings by rememberSaveable { mutableStateOf(false) }
     var showUnavailable by rememberSaveable { mutableStateOf(false) }
@@ -191,6 +192,9 @@ fun TransmitterSelectionBottomSheet(
                                     } else null)
                             }
                         }
+                    }
+                    if (extraSettings != null) {
+                        extraSettings()
                     }
                     if (unavailable.isNotEmpty()) {
                         val expansionLabel = stringResource(if (showUnavailable) R.string.control_expanded else R.string.control_collapsed)

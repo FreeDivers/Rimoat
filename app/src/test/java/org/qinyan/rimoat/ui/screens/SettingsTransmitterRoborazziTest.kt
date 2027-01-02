@@ -705,4 +705,45 @@ class SettingsTransmitterRoborazziTest {
             repository.close()
         }
     }
+
+    @Test
+    fun pureBlackRowHidesInLightModeAndAppearsInSystemOrDarkMode() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val repository = RemoteRepository(app, scope)
+        runBlocking { repository.awaitLoaded() }
+        val manager = IrTransmitterManager(app, scope)
+        val prefs = ThemePreferences(app)
+        prefs.setColorMode(org.qinyan.rimoat.data.AppColorMode.LIGHT)
+        val vm = PageViewModelFixture(repository, manager, prefs, BackupFileStore(app))
+        try {
+            composeRule.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    SettingsScreen(vm.settings, {}, backupViewModel = vm.backup)
+                }
+            }
+            composeRule.waitForIdle()
+            val pureBlack = app.getString(R.string.settings_switch_pure_black)
+            composeRule.onNodeWithText(pureBlack).assertDoesNotExist()
+            composeRule.onNodeWithText(app.getString(R.string.settings_usb_permission_mode)).assertDoesNotExist()
+            composeRule.onNodeWithText(app.getString(R.string.settings_group_controls)).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.settings_group_rotation)).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.settings_auto_rotate_screen)).assertDoesNotExist()
+            capture("settings_pure_black_hidden_light")
+
+            composeRule.runOnIdle { prefs.setColorMode(org.qinyan.rimoat.data.AppColorMode.DARK) }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(pureBlack).assertIsDisplayed()
+
+            composeRule.runOnIdle { prefs.setColorMode(org.qinyan.rimoat.data.AppColorMode.SYSTEM) }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(pureBlack).assertIsDisplayed()
+        } finally {
+            prefs.setColorMode(org.qinyan.rimoat.data.AppColorMode.SYSTEM)
+            manager.release()
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+            repository.close()
+        }
+    }
 }

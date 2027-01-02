@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -261,12 +262,27 @@ class LandscapeLayoutRoborazziTest {
         composeRule.waitForIdle()
         val width = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.width
         val appearance = bounds(app.getString(R.string.settings_group_appearance))
-        val remotes = bounds(app.getString(R.string.settings_group_remotes))
-        assertTrue("appearance sits in left column", appearance.center.x < width / 2)
-        assertTrue("remotes sits at the top of the left column", remotes.center.x < width / 2 && remotes.top < appearance.top)
+        val controls = bounds(app.getString(R.string.settings_group_controls))
         val channel = bounds(app.getString(R.string.control_ir_channel))
-        val rooms = bounds(app.getString(R.string.settings_rooms))
-        assertTrue("channel is the first remote setting", channel.top < rooms.top)
+        val rotation = bounds(app.getString(R.string.settings_group_rotation))
+        assertTrue("appearance sits at the top of the left column", appearance.center.x < width / 2)
+        assertTrue("controls sits at the top of the right column", controls.center.x > width / 2)
+        assertTrue("channel is above rotation in the controls group", channel.top < rotation.top)
         capture("settings")
+
+        val managementLabel = app.getString(R.string.settings_group_management)
+        val applicationLabel = app.getString(R.string.settings_group_application)
+        composeRule.onNode(
+            androidx.compose.ui.test.hasScrollAction() and
+                androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("two_pane_primary"))
+        ).performScrollToNode(hasText(managementLabel))
+        val management = bounds(managementLabel)
+        assertTrue("management sits in the left column", management.center.x < width / 2)
+        composeRule.onNode(
+            androidx.compose.ui.test.hasScrollAction() and
+                androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("two_pane_secondary"))
+        ).performScrollToNode(hasText(applicationLabel))
+        val application = bounds(applicationLabel)
+        assertTrue("application sits in the right column", application.center.x > width / 2)
     }
 }

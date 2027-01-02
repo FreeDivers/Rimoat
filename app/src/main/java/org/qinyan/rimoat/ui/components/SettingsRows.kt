@@ -17,6 +17,7 @@ import org.qinyan.rimoat.ui.viewmodel.UpdatePhase
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
 import org.qinyan.rimoat.ui.components.ExpressiveSelectableMenuItem
 import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -26,6 +27,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -36,9 +39,14 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.motion.animateLayoutChange
+import org.qinyan.rimoat.ui.motion.expandScrollAnchor
+import org.qinyan.rimoat.ui.motion.rememberExpandScrollAnchor
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.Spacing
 
 @Composable
@@ -54,6 +62,7 @@ internal fun SettingsChoiceAction(
     index: Int = 0,
     count: Int = 1,
     segmented: Boolean = true,
+    containerColor: Color = ExpressiveSurface.card,
     titleStyle: TextStyle = MaterialTheme.typography.bodyLarge,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -82,6 +91,7 @@ internal fun SettingsChoiceAction(
         index = index,
         count = count,
         segmented = segmented,
+        containerColor = containerColor,
         titleStyle = titleStyle,
     ) {
         Box(Modifier.size(24.dp)) {
@@ -128,6 +138,7 @@ internal fun SettingsValueRow(
     index: Int = 0,
     count: Int = 1,
     segmented: Boolean = true,
+    containerColor: Color = ExpressiveSurface.card,
     titleStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     trailingOverlay: @Composable BoxScope.() -> Unit = {},
 ) {
@@ -234,6 +245,7 @@ internal fun SettingsValueRow(
             index = index,
             count = count,
             interactionSource = interactionSource,
+            containerColor = containerColor,
             modifier = Modifier.fillMaxWidth()
         ) {
             rowContent()
@@ -397,16 +409,185 @@ internal fun SettingsAction(
     enabled: Boolean = true,
     index: Int = 0,
     count: Int = 1,
+    segmented: Boolean = true,
+    titleStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     onClick: () -> Unit,
 ) {
-    ExpressiveSegmentedListItem(
+    if (segmented) {
+        ExpressiveSegmentedListItem(
+            index = index,
+            count = count,
+            onClick = onClick,
+            enabled = enabled,
+            minHeight = 64.dp,
+            headlineContent = { Text(title, style = titleStyle) },
+            leadingContent = { Icon(icon, null, Modifier.size(24.dp)) },
+            trailingContent = { Icon(Icons.Rounded.ChevronRight, null, Modifier.size(24.dp)) }
+        )
+    } else {
+        val interactionSource = remember { MutableInteractionSource() }
+        val active = isLifecycleResumed() && enabled
+        val headlineColor = if (active) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        }
+        val iconColor = if (active) {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+        }
+        ListItem(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(),
+                    enabled = active,
+                    role = Role.Button,
+                    onClick = onClick
+                )
+                .heightIn(min = 64.dp),
+            colors = ListItemDefaults.colors(
+                containerColor = Color.Transparent,
+                headlineColor = headlineColor,
+                leadingIconColor = iconColor,
+                trailingIconColor = iconColor
+            ),
+            headlineContent = { Text(title, style = titleStyle) },
+            leadingContent = { Icon(icon, null, Modifier.size(24.dp)) },
+            trailingContent = { Icon(Icons.Rounded.ChevronRight, null, Modifier.size(24.dp)) }
+        )
+    }
+}
+
+@Composable
+internal fun SettingsExpandableCard(
+    title: String,
+    icon: ImageVector,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    index: Int,
+    count: Int,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+    summaryColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    enabled: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val anchor = rememberExpandScrollAnchor()
+    val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val active = isLifecycleResumed() && enabled
+    val expansionLabel = stringResource(if (expanded) R.string.control_expanded else R.string.control_collapsed)
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = AppMotion.compactLayoutSpatialSpec(),
+        label = "SettingsExpandArrowRotation"
+    )
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val titleStyle = MaterialTheme.typography.bodyLarge
+    val summaryStyle = MaterialTheme.typography.bodyMedium
+    val titleMinimum = remember(title, titleStyle, density, measurer) {
+        with(density) { measurer.measure(title, titleStyle).multiParagraph.minIntrinsicWidth.toDp() + 1.dp }
+    }
+    val summaryMinimum = remember(summary, summaryStyle, density, measurer) {
+        if (summary.isNullOrEmpty()) 0.dp else with(density) {
+            measurer.measure(summary, summaryStyle).multiParagraph.minIntrinsicWidth.toDp() + 1.dp
+        }
+    }
+    val trailingContainerSize = 24.dp
+    val trailingWidth = 4.dp + trailingContainerSize
+    val knownMaxWidth = LocalSettingsRowMaxWidth.current
+
+    val headerBody: @Composable (Dp) -> Unit = { maxWidth ->
+        val stack = !summary.isNullOrEmpty() && (
+            maxWidth < 300.dp || titleMinimum + summaryMinimum > maxWidth - 84.dp - trailingWidth
+        )
+        if (stack) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(icon, null, Modifier.size(24.dp), tint = secondaryColor)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(title, style = titleStyle)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(summary, Modifier.weight(1f), color = summaryColor, style = summaryStyle)
+                        Spacer(Modifier.width(4.dp))
+                        Box(Modifier.size(trailingContainerSize), contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = arrowRotation },
+                                tint = secondaryColor
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            val horizontalPadding = 16.dp
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(icon, null, Modifier.size(24.dp), tint = secondaryColor)
+                Spacer(Modifier.width(16.dp))
+                Text(title, Modifier.weight(1f), style = titleStyle)
+                if (!summary.isNullOrEmpty()) {
+                    Spacer(Modifier.width(12.dp))
+                    Text(summary, color = summaryColor, textAlign = TextAlign.End, style = summaryStyle)
+                }
+                Spacer(Modifier.width(4.dp))
+                Box(Modifier.size(trailingContainerSize), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = arrowRotation },
+                        tint = secondaryColor
+                    )
+                }
+            }
+        }
+    }
+
+    ExpressiveSegmentedSurface(
         index = index,
         count = count,
-        onClick = onClick,
-        enabled = enabled,
-        minHeight = 64.dp,
-        headlineContent = { Text(title) },
-        leadingContent = { Icon(icon, null, Modifier.size(24.dp)) },
-        trailingContent = { Icon(Icons.Rounded.ChevronRight, null, Modifier.size(24.dp)) }
-    )
+        interactionSource = interactionSource,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            val headerModifier = Modifier
+                .fillMaxWidth()
+                .expandScrollAnchor(anchor)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(),
+                    enabled = active,
+                    role = Role.Button,
+                    onClick = onToggle
+                )
+                .semantics { stateDescription = expansionLabel }
+                .heightIn(min = 64.dp)
+            if (knownMaxWidth != Dp.Unspecified) {
+                Box(modifier = headerModifier, contentAlignment = Alignment.CenterStart) {
+                    headerBody(knownMaxWidth)
+                }
+            } else {
+                BoxWithConstraints(modifier = headerModifier, contentAlignment = Alignment.CenterStart) {
+                    headerBody(maxWidth)
+                }
+            }
+            ExpandSection(visible = expanded, revealOnExpand = true, anchor = anchor) {
+                Column(Modifier.fillMaxWidth(), content = content)
+            }
+        }
+    }
 }

@@ -267,7 +267,11 @@ class IrFormatTransferRoborazziTest {
                     }
                 }
             }
+            val backupHeader = app.getString(R.string.settings_group_data)
             val irImportAction = app.getString(R.string.migration_ir_import)
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(backupHeader))
+            composeRule.onNodeWithText(backupHeader).performClick()
+            composeRule.waitForIdle()
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(irImportAction))
             composeRule.onNodeWithText(irImportAction).performClick()
             composeRule.waitForIdle()
@@ -321,7 +325,11 @@ class IrFormatTransferRoborazziTest {
                     SettingsScreen(viewModel = fixture.settings, onBack = {}, backupViewModel = fixture.backup)
                 }
             }
+            val backupHeader = app.getString(R.string.settings_group_data)
             val irImportAction = app.getString(R.string.migration_ir_import)
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(backupHeader))
+            composeRule.onNodeWithText(backupHeader).performClick()
+            composeRule.waitForIdle()
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(irImportAction))
             composeRule.onNodeWithText(irImportAction).performClick()
             composeRule.waitForIdle()

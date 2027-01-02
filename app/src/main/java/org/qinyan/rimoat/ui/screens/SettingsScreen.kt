@@ -4,7 +4,9 @@ package org.qinyan.rimoat.ui.screens
 
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.ui.components.LocalSettingsRowMaxWidth
+import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.components.SettingsChoiceAction
+import org.qinyan.rimoat.ui.components.SettingsExpandableCard
 import org.qinyan.rimoat.ui.components.UpdateSettingsRow
 import org.qinyan.rimoat.ui.components.SettingsValueRow
 import org.qinyan.rimoat.ui.components.SettingsAction
@@ -142,6 +144,8 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
     var showIrFormats by rememberSaveable { mutableStateOf(false) }
     var showTransmitterSheet by rememberSaveable { mutableStateOf(false) }
+    var rotationExpanded by rememberSaveable { mutableStateOf(false) }
+    var backupExpanded by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     var exportedUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingOptionIdForPicker by rememberSaveable { mutableStateOf<String?>(null) }
@@ -252,7 +256,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                             count = count
                         )
                     }
-                    item { index, count ->
+                    item(visible = colorMode != AppColorMode.LIGHT) { index, count ->
                         ExpressiveSegmentedListItem(
                             index = index,
                             count = count,
@@ -308,7 +312,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                         )
                     }
                 } }
-                item("remotes") { SettingsSection(stringResource(R.string.settings_group_remotes)) {
+                item("controls") { SettingsSection(stringResource(R.string.settings_group_controls)) {
                     item { index, count ->
                         SettingsValueRow(
                             title = stringResource(R.string.control_ir_channel),
@@ -323,26 +327,168 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                         )
                     }
                     item { index, count ->
-                        val choices = ExternalUsbPermissionMode.entries
-                        val labels = choices.map { mode ->
-                            stringResource(
-                                when (mode) {
-                                    ExternalUsbPermissionMode.ASK_EVERY_TIME -> R.string.settings_usb_permission_ask_every_time
-                                    ExternalUsbPermissionMode.AUTO_REQUEST -> R.string.settings_usb_permission_auto_request
-                                    ExternalUsbPermissionMode.NEVER_ASK -> R.string.settings_usb_permission_never_ask
-                                }
-                            )
-                        }
-                        SettingsChoiceAction(
-                            title = stringResource(R.string.settings_usb_permission_mode),
-                            icon = Icons.Rounded.Usb,
-                            value = labels[externalUsbPermissionMode.ordinal],
-                            options = labels,
-                            selectedIndex = externalUsbPermissionMode.ordinal,
-                            onSelected = { viewModel.setExternalUsbPermissionMode(choices[it]) },
+                        val rotationInteraction = remember { MutableInteractionSource() }
+                        SettingsExpandableCard(
+                            title = stringResource(R.string.settings_group_rotation),
+                            icon = ScreenRotationIcon,
+                            summary = stringResource(
+                                if (autoRotateScreen) R.string.control_toggle_on else R.string.control_toggle_off
+                            ),
+                            expanded = rotationExpanded,
+                            onToggle = { rotationExpanded = !rotationExpanded },
+                            enabled = screenActive,
                             index = index,
                             count = count
-                        )
+                        ) {
+                            val rotationAnchor = rememberExpandScrollAnchor()
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                            )
+                            val directionChoices = SettingsDirectionChoices
+                            val selectedDirection = directionChoices.indexOfFirst { it.first == rotationDirection }.coerceAtLeast(0)
+                            SettingsChoiceAction(
+                                title = stringResource(R.string.settings_rotation_direction),
+                                icon = ScreenRotationIcon,
+                                value = stringResource(directionChoices[selectedDirection].second),
+                                options = directionChoices.map { (_, label) -> stringResource(label) },
+                                selectedIndex = selectedDirection,
+                                onSelected = { selected -> viewModel.setRotationDirection(directionChoices[selected].first) },
+                                segmented = false
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                            )
+                            ListItem(
+                                modifier = Modifier.expandScrollAnchor(rotationAnchor).toggleable(
+                                    value = autoRotateScreen,
+                                    interactionSource = rotationInteraction,
+                                    indication = ripple(),
+                                    enabled = screenActive,
+                                    role = Role.Switch,
+                                    onValueChange = viewModel::setAutoRotateScreen
+                                ).heightIn(min = 64.dp),
+                                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                                headlineContent = { Text(stringResource(R.string.settings_auto_rotate_screen)) },
+                                leadingContent = {
+                                    Icon(AutoRotateScreenIcon, null, Modifier.size(24.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                },
+                                trailingContent = { Switch(checked = autoRotateScreen, onCheckedChange = null) }
+                            )
+                            ExpandSection(visible = autoRotateScreen, revealOnExpand = true, anchor = rotationAnchor) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                                    )
+                                    Surface(
+                                        shape = MaterialTheme.shapes.large,
+                                        color = if (ExpressiveSurface.isDark) {
+                                            MaterialTheme.colorScheme.surfaceContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerLow
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 12.dp)
+                                    ) {
+                                        val parentRowWidth = LocalSettingsRowMaxWidth.current
+                                        val nestedRowWidth = if (parentRowWidth != androidx.compose.ui.unit.Dp.Unspecified) {
+                                            (parentRowWidth - 28.dp).coerceAtLeast(0.dp)
+                                        } else androidx.compose.ui.unit.Dp.Unspecified
+                                        CompositionLocalProvider(LocalSettingsRowMaxWidth provides nestedRowWidth) {
+                                            Column(Modifier.fillMaxWidth()) {
+                                                val conditionChoices = SettingsConditionChoices
+                                                val selectedCondition = conditionChoices.indexOfFirst { it.first == rotationCondition }.coerceAtLeast(0)
+                                                SettingsChoiceAction(
+                                                    title = stringResource(R.string.settings_rotation_condition),
+                                                    icon = Icons.Rounded.Usb,
+                                                    value = stringResource(conditionChoices[selectedCondition].second),
+                                                    options = conditionChoices.map { (_, label) -> stringResource(label) },
+                                                    selectedIndex = selectedCondition,
+                                                    onSelected = { selected -> viewModel.setRotationCondition(conditionChoices[selected].first) },
+                                                    segmented = false,
+                                                    titleStyle = MaterialTheme.typography.bodyMedium
+                                                )
+                                                HorizontalDivider(
+                                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
+                                                )
+                                                val scopeChoices = SettingsScopeChoices
+                                                val selectedScope = scopeChoices.indexOfFirst { it.first == rotationScope }.coerceAtLeast(0)
+                                                SettingsChoiceAction(
+                                                    title = stringResource(R.string.settings_rotation_scope),
+                                                    icon = Icons.Rounded.Devices,
+                                                    value = stringResource(scopeChoices[selectedScope].second),
+                                                    options = scopeChoices.map { (_, label) -> stringResource(label) },
+                                                    selectedIndex = selectedScope,
+                                                    onSelected = { selected -> viewModel.setRotationScope(scopeChoices[selected].first) },
+                                                    segmented = false,
+                                                    titleStyle = MaterialTheme.typography.bodyMedium
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            ExpandSection(visible = !autoRotateScreen) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                                    )
+                                    Surface(
+                                        shape = MaterialTheme.shapes.large,
+                                        color = if (ExpressiveSurface.isDark) {
+                                            MaterialTheme.colorScheme.surfaceContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerLow
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 12.dp)
+                                    ) {
+                                        val promptEnabled = !suppressRotationPrompt
+                                        ListItem(
+                                            modifier = Modifier.toggleable(
+                                                value = promptEnabled,
+                                                enabled = screenActive,
+                                                role = Role.Switch,
+                                                onValueChange = { enabled ->
+                                                    viewModel.setSuppressRotationPrompt(!enabled)
+                                                }
+                                            ).heightIn(min = 64.dp),
+                                            colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                                            headlineContent = {
+                                                Text(
+                                                    text = stringResource(R.string.settings_rotation_external_prompt),
+                                                    style = MaterialTheme.typography.bodyMedium
+                                                )
+                                            },
+                                            leadingContent = {
+                                                Icon(
+                                                    Icons.Rounded.Usb,
+                                                    null,
+                                                    Modifier.size(24.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            },
+                                            trailingContent = {
+                                                Switch(checked = promptEnabled, onCheckedChange = null)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     item { index, count ->
                         ExpressiveSegmentedListItem(
@@ -407,191 +553,89 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                             trailingContent = { Switch(checked = openLastUsedRemoteOnLaunch, onCheckedChange = null) }
                         )
                     }
+                } }
+                item("management") { SettingsSection(stringResource(R.string.settings_group_management)) {
                     item { index, count ->
                         SettingsAction(stringResource(R.string.settings_rooms), Icons.Rounded.MeetingRoom, index = index, count = count, onClick = onRoomsClick)
                     }
                     item { index, count ->
                         SettingsAction(stringResource(R.string.settings_trash), Icons.Rounded.Delete, index = index, count = count, onClick = onTrashClick)
                     }
-                } }
-                item("data") { SettingsSection(stringResource(R.string.settings_group_data)) {
                     item { index, count ->
-                        SettingsAction(stringResource(R.string.settings_backup_all), Icons.Rounded.FileUpload, enabled = !transferBusy,
-                            index = index, count = count,
-                            onClick = { exportLauncher.launch("Rimoat-backup.json") })
-                    }
-                    item { index, count ->
-                        SettingsAction(stringResource(R.string.settings_import_backup), Icons.Rounded.FileDownload, enabled = !transferBusy,
-                            index = index, count = count,
-                            onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) })
-                    }
-                    item { index, count ->
-                        SettingsAction(stringResource(R.string.migration_ir_import), Icons.Rounded.FileDownload, enabled = !transferBusy,
-                            index = index, count = count,
-                            onClick = { showIrFormats = true })
-                    }
-                    if (undoImportStatus is BackupImportUndoStatus.Available) {
-                        item { index, count ->
-                            SettingsAction(
-                                title = stringResource(R.string.backup_undo_action_title),
-                                icon = Icons.AutoMirrored.Rounded.Undo,
-                                enabled = !transferBusy,
-                                index = index,
-                                count = count,
-                                onClick = backupViewModel::requestUndoLastImport
-                            )
-                        }
-                    }
-                } }
-                item("rotation") { SettingsSection(stringResource(R.string.settings_group_rotation)) {
-                    item { index, count ->
-                        val directionChoices = SettingsDirectionChoices
-                        val selectedDirection = directionChoices.indexOfFirst { it.first == rotationDirection }.coerceAtLeast(0)
-                        SettingsChoiceAction(
-                            title = stringResource(R.string.settings_rotation_direction),
-                            icon = ScreenRotationIcon,
-                            value = stringResource(directionChoices[selectedDirection].second),
-                            options = directionChoices.map { (_, label) -> stringResource(label) },
-                            selectedIndex = selectedDirection,
-                            onSelected = { selected -> viewModel.setRotationDirection(directionChoices[selected].first) },
+                        val canUndoImport = undoImportStatus is BackupImportUndoStatus.Available
+                        SettingsExpandableCard(
+                            title = stringResource(R.string.settings_group_data),
+                            icon = Icons.Rounded.SwapVert,
+                            expanded = backupExpanded,
+                            onToggle = { backupExpanded = !backupExpanded },
+                            enabled = screenActive,
                             index = index,
                             count = count
-                        )
-                    }
-                    item { index, count ->
-                        val rotationInteraction = remember { MutableInteractionSource() }
-                        ExpressiveSegmentedSurface(
-                            index = index,
-                            count = count,
-                            interactionSource = rotationInteraction,
-                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            val rotationAnchor = rememberExpandScrollAnchor()
-                            Column(Modifier.fillMaxWidth()) {
-                                ListItem(
-                                    modifier = Modifier.expandScrollAnchor(rotationAnchor).toggleable(
-                                        value = autoRotateScreen,
-                                        interactionSource = rotationInteraction,
-                                        indication = ripple(),
-                                        enabled = screenActive,
-                                        role = Role.Switch,
-                                        onValueChange = viewModel::setAutoRotateScreen
-                                    ).heightIn(min = 64.dp),
-                                    colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                                    headlineContent = { Text(stringResource(R.string.settings_auto_rotate_screen)) },
-                                    leadingContent = {
-                                        Icon(AutoRotateScreenIcon, null, Modifier.size(24.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    },
-                                    trailingContent = { Switch(checked = autoRotateScreen, onCheckedChange = null) }
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
                                 )
-                                ExpandSection(visible = autoRotateScreen, revealOnExpand = true, anchor = rotationAnchor) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.large,
+                                    color = if (ExpressiveSurface.isDark) {
+                                        MaterialTheme.colorScheme.surfaceContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 12.dp)
+                                ) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        SettingsAction(
+                                            title = stringResource(R.string.settings_backup_all),
+                                            icon = Icons.Rounded.FileUpload,
+                                            enabled = !transferBusy,
+                                            segmented = false,
+                                            titleStyle = MaterialTheme.typography.bodyMedium,
+                                            onClick = { exportLauncher.launch("Rimoat-backup.json") }
+                                        )
                                         HorizontalDivider(
                                             modifier = Modifier.padding(horizontal = 16.dp),
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
                                         )
-                                        Surface(
-                                            shape = MaterialTheme.shapes.large,
-                                            color = if (ExpressiveSurface.isDark) {
-                                                MaterialTheme.colorScheme.surfaceContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceContainerLow
-                                            },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = 16.dp, end = 12.dp)
-                                        ) {
-                                            val parentRowWidth = LocalSettingsRowMaxWidth.current
-                                            val nestedRowWidth = if (parentRowWidth != androidx.compose.ui.unit.Dp.Unspecified) {
-                                                (parentRowWidth - 28.dp).coerceAtLeast(0.dp)
-                                            } else androidx.compose.ui.unit.Dp.Unspecified
-                                            CompositionLocalProvider(LocalSettingsRowMaxWidth provides nestedRowWidth) {
-                                            Column(Modifier.fillMaxWidth()) {
-                                                val conditionChoices = SettingsConditionChoices
-                                                val selectedCondition = conditionChoices.indexOfFirst { it.first == rotationCondition }.coerceAtLeast(0)
-                                                SettingsChoiceAction(
-                                                    title = stringResource(R.string.settings_rotation_condition),
-                                                    icon = Icons.Rounded.Usb,
-                                                    value = stringResource(conditionChoices[selectedCondition].second),
-                                                    options = conditionChoices.map { (_, label) -> stringResource(label) },
-                                                    selectedIndex = selectedCondition,
-                                                    onSelected = { selected -> viewModel.setRotationCondition(conditionChoices[selected].first) },
-                                                    segmented = false,
-                                                    titleStyle = MaterialTheme.typography.bodyMedium
-                                                )
-                                                HorizontalDivider(
-                                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
-                                                )
-                                                val scopeChoices = SettingsScopeChoices
-                                                val selectedScope = scopeChoices.indexOfFirst { it.first == rotationScope }.coerceAtLeast(0)
-                                                SettingsChoiceAction(
-                                                    title = stringResource(R.string.settings_rotation_scope),
-                                                    icon = Icons.Rounded.Devices,
-                                                    value = stringResource(scopeChoices[selectedScope].second),
-                                                    options = scopeChoices.map { (_, label) -> stringResource(label) },
-                                                    selectedIndex = selectedScope,
-                                                    onSelected = { selected -> viewModel.setRotationScope(scopeChoices[selected].first) },
-                                                    segmented = false,
-                                                    titleStyle = MaterialTheme.typography.bodyMedium
-                                                )
-                                            }
-                                            }
-                                        }
-                                    }
-                                }
-                                ExpandSection(visible = !autoRotateScreen) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
+                                        SettingsAction(
+                                            title = stringResource(R.string.settings_import_backup),
+                                            icon = Icons.Rounded.FileDownload,
+                                            enabled = !transferBusy,
+                                            segmented = false,
+                                            titleStyle = MaterialTheme.typography.bodyMedium,
+                                            onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+                                        )
                                         HorizontalDivider(
                                             modifier = Modifier.padding(horizontal = 16.dp),
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
                                         )
-                                        Surface(
-                                            shape = MaterialTheme.shapes.large,
-                                            color = if (ExpressiveSurface.isDark) {
-                                                MaterialTheme.colorScheme.surfaceContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceContainerLow
-                                            },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = 16.dp, end = 12.dp)
-                                        ) {
-                                            val promptEnabled = !suppressRotationPrompt
-                                            ListItem(
-                                                modifier = Modifier.toggleable(
-                                                    value = promptEnabled,
-                                                    enabled = screenActive,
-                                                    role = Role.Switch,
-                                                    onValueChange = { enabled ->
-                                                        viewModel.setSuppressRotationPrompt(!enabled)
-                                                    }
-                                                ).heightIn(min = 64.dp),
-                                                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                                                headlineContent = {
-                                                    Text(
-                                                        text = stringResource(R.string.settings_rotation_external_prompt),
-                                                        style = MaterialTheme.typography.bodyMedium
-                                                    )
-                                                },
-                                                leadingContent = {
-                                                    Icon(
-                                                        Icons.Rounded.Usb,
-                                                        null,
-                                                        Modifier.size(24.dp),
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                },
-                                                trailingContent = {
-                                                    Switch(checked = promptEnabled, onCheckedChange = null)
-                                                }
+                                        SettingsAction(
+                                            title = stringResource(R.string.migration_ir_import),
+                                            icon = Icons.Rounded.SettingsRemote,
+                                            enabled = !transferBusy,
+                                            segmented = false,
+                                            titleStyle = MaterialTheme.typography.bodyMedium,
+                                            onClick = { showIrFormats = true }
+                                        )
+                                        if (canUndoImport) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = 16.dp),
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
+                                            )
+                                            SettingsAction(
+                                                title = stringResource(R.string.backup_undo_action_title),
+                                                icon = Icons.AutoMirrored.Rounded.Undo,
+                                                enabled = !transferBusy,
+                                                segmented = false,
+                                                titleStyle = MaterialTheme.typography.bodyMedium,
+                                                onClick = backupViewModel::requestUndoLastImport
                                             )
                                         }
                                     }
@@ -622,16 +666,19 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                 }
                 if (twoColumn) {
                     val sections = recordItems(settingsItems)
-                    val left = listOf("appearance", "remotes").flatMap { key -> sections.filter { it.key == key } }
-                    val right = listOf("data", "rotation", "application").flatMap { key -> sections.filter { it.key == key } }
+                    val left = listOf("appearance", "management").flatMap { key -> sections.filter { it.key == key } }
+                    val right = listOf("controls", "application").flatMap { key -> sections.filter { it.key == key } }
                     TwoPaneLayout(primary = {
-                        LazyColumn(Modifier.fillMaxSize(), state = appearanceScroll,
-                            contentPadding = PaddingValues(bottom = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(20.dp)) { replay(left) }
+                        val primaryHost = rememberExpandScrollHost(appearanceScroll, topMargin = 8.dp, bottomMargin = 16.dp)
+                        ProvideExpandScrollHost(primaryHost) {
+                            LazyColumn(Modifier.fillMaxSize().expandScrollViewport(primaryHost), state = appearanceScroll,
+                                contentPadding = PaddingValues(bottom = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(20.dp)) { replay(left) }
+                        }
                     }, secondary = {
-                        val managementHost = rememberExpandScrollHost(managementScroll, topMargin = 8.dp, bottomMargin = 16.dp)
-                        ProvideExpandScrollHost(managementHost) {
-                            LazyColumn(Modifier.fillMaxSize().expandScrollViewport(managementHost), state = managementScroll,
+                        val secondaryHost = rememberExpandScrollHost(managementScroll, topMargin = 8.dp, bottomMargin = 16.dp)
+                        ProvideExpandScrollHost(secondaryHost) {
+                            LazyColumn(Modifier.fillMaxSize().expandScrollViewport(secondaryHost), state = managementScroll,
                                 contentPadding = PaddingValues(bottom = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(20.dp)) { replay(right) }
                         }
@@ -721,7 +768,34 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
             TransmitterSelectionBottomSheet(
                 transmitterManager = viewModel.transmitterManager,
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                onDismissRequest = { showTransmitterSheet = false }
+                onDismissRequest = { showTransmitterSheet = false },
+                extraSettings = {
+                    val choices = ExternalUsbPermissionMode.entries
+                    val labels = choices.map { mode ->
+                        stringResource(
+                            when (mode) {
+                                ExternalUsbPermissionMode.ASK_EVERY_TIME -> R.string.settings_usb_permission_ask_every_time
+                                ExternalUsbPermissionMode.AUTO_REQUEST -> R.string.settings_usb_permission_auto_request
+                                ExternalUsbPermissionMode.NEVER_ASK -> R.string.settings_usb_permission_never_ask
+                            }
+                        )
+                    }
+                    SectionHeader(
+                        text = stringResource(R.string.settings_usb_permission_section),
+                        modifier = Modifier.padding(start = 4.dp, top = 8.dp)
+                    )
+                    SettingsChoiceAction(
+                        title = stringResource(R.string.settings_usb_permission_mode),
+                        icon = Icons.Rounded.Usb,
+                        value = labels[externalUsbPermissionMode.ordinal],
+                        options = labels,
+                        selectedIndex = externalUsbPermissionMode.ordinal,
+                        onSelected = { viewModel.setExternalUsbPermissionMode(choices[it]) },
+                        containerColor = ExpressiveSurface.sheetCard,
+                        index = 0,
+                        count = 1
+                    )
+                }
             )
         }
     }

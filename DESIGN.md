@@ -240,7 +240,7 @@
 
 ### 8.5 设置、发射通道与管理页面
 
-- **设置页：** 通过 `SettingsSectionScope` 按可见项自动生成 `ExpressiveSegmentedSurface` 分段卡片，不使用外层硬边描边；自动旋转子选项内嵌于同一展开卡片内并以细分割线区隔，每行最小高 `64dp`。取值右对齐并保留锚点菜单；开关使用 `Switch`，多项备份导入及全应用复选场景统一使用 `ExpressiveCheckboxRow` / `ExpressiveCheckbox`。
+- **设置页：** 按「外观」「遥控与操作」「数据与管理」「应用」四组组织（双栏左放「外观 + 数据与管理」、右放「遥控与操作 + 应用」），通过 `SettingsSectionScope` 按可见项自动生成 `ExpressiveSegmentedSurface` 分段卡片，不使用外层硬边描边；`纯黑背景` 仅在「跟随系统」或「深色」模式下显示（选「浅色」时平滑收起）。「屏幕旋转」（摘要 `已开启` / `已关闭`，展开后保留内嵌小卡片）与「备份与导入」（默认收起、不显示摘要，展开后区分备份、本地备份导入、红外文件导入与条件出现的撤销图标）统一收口为 `SettingsExpandableCard` 默认折叠卡片；`外置 USB 授权` 仅在从设置页打开「发射通道」底部弹窗时通过 `extraSettings` 槽位呈现。每行最小高 `64dp`，取值右对齐并保留锚点菜单；开关使用 `Switch`，多项备份导入及全应用复选场景统一使用 `ExpressiveCheckboxRow` / `ExpressiveCheckbox`。
 - **发射通道与串口：** 通道与串口模块类型使用 `ExpressiveSingleChoiceRow` 分段单选列表，分别呈现可用、待授权、未连接（置灰并保持对比）与演示状态；透明 `UsbAttachActivity` 声明 `USB_DEVICE_ATTACHED` 以支持系统持久化“始终允许”授权，USB 串口会话采用短保活复用，串口配置读取使用波浪加载指示器。
 - **房间管理与回收站：** 统一采用 `ExpressivePageTopBar`、`ProvideExpressiveCanvas` 与 `ExpressiveSegmentedSurface`（卡片内徽章使用 `surfaceContainer` 保持浅/深色可辨）；具体房间页在竖屏使用无副标题的可折叠 `MediumFlexibleTopAppBar`，横屏双栏保持紧凑顶栏，普通房间（非分配态）顶栏右侧平铺「重命名」编辑图标与错误红「移除房间」删除图标（左栏保留「+ 新建房间」）；空房间及分配态空库居中呈现 `72dp` `primaryContainer` 图标徽章与「暂无遥控器」（普通空房间直接内嵌居中「分配遥控器」主按钮并隐藏底部栏），有遥控器时以计数 `SectionHeader`（复用 `screen_remote_count`）承接单行分段卡片并在底部锚定 `52dp` 胶囊主按钮；回收站横屏详情置于 `24dp` 卡片。
 - **关于、开源许可与弹窗：** 关于、开源库列表及详情均采用 `ProvideExpressiveCanvas`、`ExpressivePageTopBar`、`ExpressiveSegmentedSurface` 与 `20–28dp` 内容卡片（关于页以全出血品牌横幅与底部版本徽章组成身份卡片，横屏大字号下自适应缩紧卡片与版本徽章圆角以防裁剪）；备份导入与更新弹窗保留真实进度与错误状态。

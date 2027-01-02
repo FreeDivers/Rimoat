@@ -419,15 +419,29 @@ class ScreenRotationRoborazziTest {
             }
             composeRule.waitForIdle()
 
+            val rotationHeader = app.getString(R.string.settings_group_rotation)
             val autoRotateTitle = app.getString(R.string.settings_auto_rotate_screen)
             val externalPromptTitle = app.getString(R.string.settings_rotation_external_prompt)
             val conditionTitle = app.getString(R.string.settings_rotation_condition)
             val scopeTitle = app.getString(R.string.settings_rotation_scope)
 
+            // Collapsed by default with Off summary.
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(rotationHeader))
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(rotationHeader).assertIsDisplayed()
+            composeRule.onNode(
+                hasText(rotationHeader) and hasText(app.getString(R.string.control_toggle_off))
+            ).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.settings_rotation_direction)).assertDoesNotExist()
+            composeRule.onNodeWithText(autoRotateTitle).assertDoesNotExist()
+
+            composeRule.onNodeWithText(rotationHeader).performClick()
+            composeRule.waitForIdle()
+
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(externalPromptTitle))
             composeRule.waitForIdle()
 
-            composeRule.onNodeWithText(app.getString(R.string.settings_group_rotation)).assertIsDisplayed()
+            composeRule.onNodeWithText(rotationHeader).assertIsDisplayed()
             composeRule.onNodeWithText(app.getString(R.string.settings_rotation_direction)).assertIsDisplayed()
             composeRule.onNodeWithText(autoRotateTitle).assertIsDisplayed()
             composeRule.onNodeWithText(externalPromptTitle).assertIsDisplayed()
