@@ -201,17 +201,47 @@ class PartialDpadProjectorRoborazziTest {
     fun standardSource801TakesPrecedenceOver2003AliasWhenBothExist() {
         val raw = listOf(
             RemoteButton("alias_first", "Input Select", sourceKeyType = 2003, rawPattern = listOf(9000, 4500, 100)),
+            RemoteButton("alias_lower", "input select", sourceKeyType = 2003, rawPattern = listOf(9000, 4500, 150)),
             RemoteButton("std_source", "信源", sourceKeyType = 801, rawPattern = listOf(9000, 4500, 200)),
             RemoteButton("power", "电源", sourceKeyType = 800, rawPattern = listOf(9000, 4500, 300))
         )
         val dvd = LegacyRemoteMigration.normalizeKeys(
             RemoteProfile("dvd_both", "DVD", category = DeviceCategory.AUDIO, applianceType = ApplianceType.DVD, buttons = raw)
         )
+        val aliasFirst = dvd.buttons.first { it.id == "alias_first" }
+        val aliasLower = dvd.buttons.first { it.id == "alias_lower" }
+        val stdSource = dvd.buttons.first { it.id == "std_source" }
+        assertNull(aliasFirst.key)
+        assertNull(aliasFirst.catalogLabel)
+        assertNull(aliasLower.key)
+        assertNull(aliasLower.catalogLabel)
+        assertEquals(ButtonKey.SOURCE, stdSource.key)
+        for (tag in listOf("en", "zh-CN", "zh-Hant", "ja")) {
+            val context = app.createConfigurationContext(Configuration(app.resources.configuration).apply {
+                setLocales(LocaleList.forLanguageTags(tag))
+            })
+            assertEquals("Input Select", localizedButtonLabel(aliasFirst, context))
+            assertEquals("input select", localizedButtonLabel(aliasLower, context))
+            assertEquals(context.getString(R.string.control_source), localizedButtonLabel(stdSource, context))
+        }
+
+        // Pre-populated catalogLabel from single-button parseButton is also cleared when sibling 801 exists.
+        val preLabeled = LegacyRemoteMigration.normalizeKeys(
+            dvd.copy(
+                keySchemaVersion = LegacyRemoteMigration.KEY_SCHEMA_VERSION,
+                buttons = dvd.buttons.map { btn ->
+                    if (btn.id == "alias_first") LegacyRemoteMigration.normalizeCatalogLabel(btn) else btn
+                }
+            )
+        )
+        assertNull(preLabeled.buttons.first { it.id == "alias_first" }.catalogLabel)
+
         val media = mediaApplianceButtons(dvd)
         assertTrue(media.header.any { it.id == "std_source" })
         assertFalse(media.header.any { it.id == "alias_first" })
         assertPartitionExact(dvd, media.usedIds)
         assertTrue(remoteExtraButtons(dvd).any { it.id == "alias_first" })
+        assertTrue(remoteExtraButtons(dvd).any { it.id == "alias_lower" })
 
         val pjtProfile = dvd.copy(category = DeviceCategory.PROJECTOR, applianceType = ApplianceType.PROJECTOR)
         val pjt = projectorApplianceButtons(pjtProfile)

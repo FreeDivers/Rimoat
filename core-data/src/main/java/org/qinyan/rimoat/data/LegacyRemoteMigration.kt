@@ -4,8 +4,13 @@ object LegacyRemoteMigration {
 
     const val KEY_SCHEMA_VERSION = 2
 
+    private val DUPLICATE_INPUT_SELECT_ALIASES = setOf("Input Select", "input select")
+
+    private fun RemoteButton.isDuplicateInputSelectAlias(hasStandardSource801: Boolean): Boolean =
+        hasStandardSource801 && sourceKeyType == 2003 && label.trim() in DUPLICATE_INPUT_SELECT_ALIASES
+
     /** Resolve source labels at loading boundaries without changing editable text or signals. */
-    fun normalizeCatalogLabel(button: RemoteButton): RemoteButton {
+    fun normalizeCatalogLabel(button: RemoteButton, hasStandardSource801: Boolean = false): RemoteButton {
         val builtinLabel = button.builtinLabel
         val metadata = when {
             builtinLabel != null && !button.isLearned -> {
@@ -14,6 +19,7 @@ object LegacyRemoteMigration {
                 if (key == null && label == null) null else CatalogLabelMetadata(fallbackKey = key, fallbackLabel = label)
             }
             button.builtinLabel != null -> null
+            button.isDuplicateInputSelectAlias(hasStandardSource801) -> null
             button.sourceKeyType != null -> LegacyLabelMap.catalogLabel(button)
             button.isLearned && !button.id.startsWith("ac_function_") -> null
             button.acAction != null || button.id.startsWith("ac_function_") -> {
@@ -34,18 +40,22 @@ object LegacyRemoteMigration {
         val learnedProfile = normalizeLearnedDefaults(profile)
         val step1 = if (learnedProfile.keySchemaVersion < 1) normalizeSemanticKeys(learnedProfile) else learnedProfile
         val migrated = if (step1.keySchemaVersion < KEY_SCHEMA_VERSION) migrateDirectionIds(step1) else step1
-        val buttons = migrated.buttons.map(::normalizeCatalogLabel)
+        val hasStandardSource801 = migrated.buttons.any { it.sourceKeyType == 801 }
+        val buttons = migrated.buttons.map { normalizeCatalogLabel(it, hasStandardSource801) }
         val labeled = if (buttons == migrated.buttons) migrated else migrated.copy(buttons = buttons)
         return normalizeProfileMatchConclusions(labeled)
     }
 
     private fun normalizeSemanticKeys(profile: RemoteProfile): RemoteProfile {
+        val hasStandardSource801 = profile.buttons.any { it.sourceKeyType == 801 }
         val buttons = profile.buttons.map { button ->
             val key = button.key ?: button.acAction?.buttonKey ?: if (button.builtinLabel != null) {
                 LegacyLabelMap.key(button.builtinLabel) ?: LegacyLabelMap.id(button.id)
                     ?: LegacyLabelMap.icon(button.iconName)
             } else {
-                LegacyLabelMap.key(button.label) ?: LegacyLabelMap.catalogAlias(button)
+                LegacyLabelMap.key(button.label)
+                    ?: if (button.isDuplicateInputSelectAlias(hasStandardSource801)) null
+                    else LegacyLabelMap.catalogAlias(button)
             }
             val updated = button.copy(key = key)
             val conclusion = updated.matchConclusion
