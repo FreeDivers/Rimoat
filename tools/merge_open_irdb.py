@@ -6,15 +6,20 @@ Merges strictly GPL-3.0-or-later compatible upstream open-source IR remote repos
   2. `lirc-remotes` (`GPL-2.0-or-later`, official SourceForge LIRC remote configurations)
   3. `smartHomeHub/SmartIR` (`MIT`, Broadlink `0x26` IR, Pronto Hex, and ESPHome raw waveforms)
   4. `bengtmartensson/GirrLib` (`CC0-1.0`, HARCToolbox Girr XML remote definitions)
+  5. Optional verified additions: `flipperdevices/IRDB` (`MIT`), `allterco/shelly-ir-database`
+     (`Apache-2.0` + `NOTICE` sub-source filtering), and gated `irext/database` (`MIT`)
 
-Preserves all baseline `13,651` remotes, all existing `brand_idx` rows, and `categories` (1..14),
-while preserving exact carrier frequencies (`15000..60000` Hz), dual-state RC5/RC5X/RC6 toggle
-waveforms (`alternate_signal_id`), semantic `key_type` mappings, and clean real model names.
+Preserves all baseline `13,651` remotes, all `key_sets(legacy=1)` rows untouched, all existing
+`brand_idx` rows, and `categories` (1..14), while preserving exact carrier frequencies
+(`15000..60000` Hz), dual-state RC5/RC5X/RC6 toggle waveforms (`alternate_signal_id`), semantic
+`key_type` mappings, and clean real model names.
 
 Usage:
   python -B tools/merge_open_irdb.py                  # Offline read-only check (same as --check)
   python -B tools/merge_open_irdb.py --check          # Offline read-only check on catalog_v1.db
+  python -B tools/merge_open_irdb.py --backfill-only --dry-run --report-json report.json
   python -B tools/merge_open_irdb.py --irdb-dir PATH [--lirc-dir PATH] [--smartir-dir PATH] [--girr-dir PATH]
+                                     [--flipper-official-dir PATH] [--shelly-dir PATH] [--irext-dir PATH]
 """
 
 from __future__ import annotations
@@ -47,13 +52,64 @@ UPSTREAM_FLIPPER_SLUG = "Lucaslhm/Flipper-IRDB"
 UPSTREAM_LIRC_SLUG = "lirc-remotes"
 UPSTREAM_SMARTIR_SLUG = "smartHomeHub/SmartIR"
 UPSTREAM_GIRRLIB_SLUG = "bengtmartensson/GirrLib"
+UPSTREAM_FLIPPER_OFFICIAL_SLUG = "flipperdevices/IRDB"
+UPSTREAM_SHELLY_SLUG = "allterco/shelly-ir-database"
+UPSTREAM_IREXT_SLUG = "irext/database"
 
 CC0_INTRO_COMMIT = "2319685f2cbf0cd3f809609622cade14d24fb819"
 EXPECTED_FLIPPER_CC0_LF_SHA256 = "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
 BASELINE_MAX_BRAND_IDX = 22791
 PRESERVED_V8_MAX_BRAND_IDX = 22851
 BASELINE_REMOTE_COUNT = 13651
-MAX_DB_SIZE_BYTES = 32 * 1024 * 1024
+MAX_DB_SIZE_BYTES = 48 * 1024 * 1024
+
+STRONG_INTERACTIVE_CATEGORIES: frozenset[int] = frozenset({1, 4, 5, 6, 9, 10, 11})
+MIN_BUTTONS_CATEGORIES: frozenset[int] = frozenset({7, 8, 13, 14})
+CORE_INTERACTIVE_KEY_TYPES: frozenset[int] = frozenset({
+    800, 1025, 1026, 1800,  # power / power_on / power_off / second_power
+    818, 819, 820, 821, 817, 822, 806, 1010,  # dpad / ok / menu / back / home
+    809, 810, 804,  # vol+ / vol- / mute
+    826, 1027, 1028, 827, 824, 825, 828, 829,  # play / pause / stop / ff / rew / prev / next
+})
+STANDARD_COLOR_MEMORY_KEY_TYPES: frozenset[int] = frozenset({-97, -96, -95, -94, -93, -92, -91, -90})
+
+OPEN_JUNK_META_RE = re.compile(
+    r"(?i)\b(?:"
+    r"mouse\s+buttons?|"
+    r"service\s+(?:alternative|mode|menu)|"
+    r"factory\s+(?:mode|reset)|"
+    r"ez[\s_-]*adjust|"
+    r"in[\s_-]*start|"
+    r"(?:hdmi|kvm|av|video)[\s_-]*switch(?:er)?|"
+    r"digi[\s_-]*matrix|"
+    r"microscope|"
+    r"infracd|"
+    r"creditcard[\s_-]*sized[\s_-]*ir[\s_-]*controller"
+    r")\b"
+)
+OPEN_JUNK_KEY_RE = re.compile(
+    r"(?i)\b(?:"
+    r"(?:left|right|middle)\s+mouse(?:\s+button)?|"
+    r"b\s+mouse\s+(?:left|right)|"
+    r"mouse\s+button|"
+    r"s[\s_-]*check\s*\(\s*factory\s+mode\s*\)|"
+    r"ez[\s_-]*adjust|"
+    r"in[\s_-]*start|"
+    r"service\s+mode|"
+    r"factory\s+mode"
+    r")\b"
+)
+CORE_LABEL_FALLBACK_RE = re.compile(
+    r"(?i)(?<![a-z])(?:"
+    r"power|pwr|standby|on[\s_/-]?off|off|vol(?:ume)?|mute|menu|home|back|enter|ok|"
+    r"up|down|left|right|play|pause|stop|rewind|ffwd"
+    r")(?![a-z])"
+)
+SHELLY_FORBIDDEN_NOTICE_RE = re.compile(
+    r"(?i)(?:probonopd|gpl[\s_-]*2\.0[\s_-]*only|gplv2[\s_-]*only|"
+    r"\b(?:no\s+license|unlicensed|unknown\s+license|all\s+rights\s+reserved|"
+    r"proprietary|cc[\s_-]*by[\s_-]*nc|non[\s_-]*commercial)\b)"
+)
 
 MIN_FREQUENCY_HZ = 15_000
 MAX_FREQUENCY_HZ = 60_000
@@ -766,10 +822,20 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "options": "POPUP_MENU",
     "source": "SOURCE",
     "sources": "SOURCE",
+    "source_select": "SOURCE",
     "input": "SOURCE",
     "input_source": "SOURCE",
+    "input_select": "SOURCE",
+    "input_sel": "SOURCE",
+    "input_mode": "SOURCE",
+    "select_input": "SOURCE",
+    "tv_input": "SOURCE",
+    "video_input": "SOURCE",
     "av": "SOURCE",
     "av_input": "SOURCE",
+    "av_source": "SOURCE",
+    "tv_av": "SOURCE",
+    "av_tv": "SOURCE",
     "aux": "SOURCE",
     "tv_video": "SOURCE",
     "tv_vcr": "SOURCE",
@@ -3091,6 +3157,724 @@ def verify_girrlib_clone(girr_dir: Path) -> str:
     return _git_head_sha(girr_dir)
 
 
+def _find_license_file(repo_dir: Path) -> Path | None:
+    for name in ("LICENSE", "LICENSE.txt", "LICENSE.md", "COPYING"):
+        cand = repo_dir / name
+        if cand.is_file():
+            return cand
+    return None
+
+
+def verify_flipper_official_clone(repo_dir: Path) -> str:
+    """Verify MIT license and safety rules for flipperdevices/IRDB."""
+    lic_path = _find_license_file(repo_dir)
+    if lic_path is None:
+        raise RuntimeError(f"Missing LICENSE in flipperdevices/IRDB directory: {repo_dir}")
+    text = lic_path.read_text(encoding="utf-8", errors="replace")
+    if "MIT License" not in text or "Permission is hereby granted, free of charge" not in text:
+        raise RuntimeError(f"flipperdevices/IRDB LICENSE is not a valid MIT license: {repo_dir}")
+    hit = _has_forbidden_content(text)
+    if hit:
+        raise RuntimeError(f"Forbidden license restriction {hit} in flipperdevices/IRDB LICENSE")
+    return _git_head_sha(repo_dir)
+
+
+def parse_shelly_notice_exclusions(notice_path: Path) -> tuple[list[str], set[str]]:
+    """Inspect Apache-2.0 NOTICE file and return (summary_lines, excluded_subsource_tokens)."""
+    if not notice_path.is_file():
+        return [], set()
+    summary: list[str] = []
+    excluded: set[str] = set()
+    lines = notice_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    for raw_line in lines:
+        line = raw_line.strip()
+        if not line:
+            continue
+        if len(summary) < 80:
+            summary.append(line[:200])
+        if _has_forbidden_content(line) or SHELLY_FORBIDDEN_NOTICE_RE.search(line):
+            for tok in re.findall(r"[A-Za-z0-9][A-Za-z0-9._/\-]{2,}", line):
+                low = tok.lower()
+                if low not in {
+                    "apache", "license", "version", "notice", "copyright", "under",
+                    "based", "from", "with", "source", "sources", "that", "this",
+                    "contains", "includes", "licensed", "unknown", "rights", "reserved",
+                }:
+                    excluded.add(low)
+            excluded.add(line.lower())
+    return summary, excluded
+
+
+def verify_shelly_clone(repo_dir: Path) -> tuple[str, list[str], set[str]]:
+    """Verify Apache-2.0 license and NOTICE sub-source filters for allterco/shelly-ir-database."""
+    lic_path = _find_license_file(repo_dir)
+    if lic_path is None:
+        raise RuntimeError(f"Missing LICENSE in shelly-ir-database directory: {repo_dir}")
+    text = lic_path.read_text(encoding="utf-8", errors="replace")
+    if "Apache License" not in text or "Version 2.0" not in text:
+        raise RuntimeError(f"shelly-ir-database LICENSE is not Apache-2.0: {repo_dir}")
+    hit = _has_forbidden_content(text)
+    if hit:
+        raise RuntimeError(f"Forbidden license restriction {hit} in shelly-ir-database LICENSE")
+    notice_summary, excluded_tokens = parse_shelly_notice_exclusions(repo_dir / "NOTICE")
+    return _git_head_sha(repo_dir), notice_summary, excluded_tokens
+
+
+def verify_irext_clone(repo_dir: Path) -> str:
+    """Verify MIT license and safety rules for irext/database (gated behind --enable-irext)."""
+    lic_path = _find_license_file(repo_dir)
+    if lic_path is None:
+        raise RuntimeError(f"Missing LICENSE in irext/database directory: {repo_dir}")
+    text = lic_path.read_text(encoding="utf-8", errors="replace")
+    if "MIT License" not in text or "Permission is hereby granted, free of charge" not in text:
+        raise RuntimeError(f"irext/database LICENSE is not a valid MIT license: {repo_dir}")
+    hit = _has_forbidden_content(text)
+    if hit:
+        raise RuntimeError(f"Forbidden license restriction {hit} in irext/database LICENSE")
+    return _git_head_sha(repo_dir)
+
+
+# ---------------------------------------------------------------------------
+# Quality Gate & Canonical Waveform Alignment (for strict two-phase backfill)
+# ---------------------------------------------------------------------------
+
+def is_low_quality_open_remote(
+    category_id: int,
+    brand_en: str,
+    model_name: str,
+    buttons: list[tuple[int, str]],
+) -> str | None:
+    """Return rejection reason if an open-catalog remote fails quality thresholds, else None."""
+    if len(buttons) < MIN_BUTTONS_PER_REMOTE:
+        return "fewer_than_3_buttons"
+    if category_id not in STRONG_INTERACTIVE_CATEGORIES:
+        return None
+    meta_probe = f"{brand_en or ''} {model_name or ''}"
+    if OPEN_JUNK_META_RE.search(meta_probe):
+        return "junk_non_remote_meta"
+    junk_key_cnt = sum(1 for _kt, lbl in buttons if OPEN_JUNK_KEY_RE.search(lbl or ""))
+    if junk_key_cnt > 0 and junk_key_cnt * 2 >= len(buttons):
+        return "junk_non_remote_keys"
+    if not any(kt in CORE_INTERACTIVE_KEY_TYPES for kt, _lbl in buttons):
+        if not any(CORE_LABEL_FALLBACK_RE.search(lbl or "") for _kt, lbl in buttons):
+            return "missing_core_interactive_keys"
+    return None
+
+
+def extract_first_frame_pulses(pulses: list[int] | tuple[int, ...]) -> tuple[int, ...]:
+    """Take abs() of pulse widths and truncate at the first inter-frame space >= 12000 us."""
+    frame: list[int] = []
+    for raw in pulses:
+        p = abs(int(raw))
+        if p == 0:
+            continue
+        if len(frame) % 2 == 1 and p >= 12_000:
+            break
+        frame.append(p)
+    if len(frame) >= 2 and len(frame) % 2 == 0:
+        frame.pop()
+    return tuple(frame)
+
+
+def decode_canonical_waveform(
+    freq: int,
+    pulses: list[int] | tuple[int, ...],
+) -> tuple[str, str] | None:
+    """Decode first frame into NEC32 / SAM32 / SIRC12/15/20, falling back to 200 us quantization."""
+    fr = extract_first_frame_pulses(pulses)
+    if len(fr) < MIN_PULSES:
+        return None
+    if len(fr) == 67:
+        hm, hs = fr[0], fr[1]
+        if 7500 <= hm <= 10500 and 3500 <= hs <= 5500 and all(350 <= fr[i] <= 850 for i in range(2, 67, 2)):
+            bits: list[int] = []
+            ok = True
+            for i in range(3, 66, 2):
+                sp = fr[i]
+                if 300 <= sp <= 900:
+                    bits.append(0)
+                elif 1200 <= sp <= 2100:
+                    bits.append(1)
+                else:
+                    ok = False
+                    break
+            if ok:
+                bs = [sum(bits[bi * 8 + j] << j for j in range(8)) for bi in range(4)]
+                return ("NEC32", f"{bs[0]:02x}{bs[1]:02x}{bs[2]:02x}{bs[3]:02x}")
+        if 3800 <= hm <= 5200 and 3800 <= hs <= 5200 and all(350 <= fr[i] <= 850 for i in range(2, 67, 2)):
+            bits = []
+            ok = True
+            for i in range(3, 66, 2):
+                sp = fr[i]
+                if 300 <= sp <= 900:
+                    bits.append(0)
+                elif 1200 <= sp <= 2100:
+                    bits.append(1)
+                else:
+                    ok = False
+                    break
+            if ok:
+                bs = [sum(bits[bi * 8 + j] << j for j in range(8)) for bi in range(4)]
+                return ("SAM32", f"{bs[0]:02x}{bs[1]:02x}{bs[2]:02x}{bs[3]:02x}")
+    if len(fr) in (25, 31, 41) and 2000 <= fr[0] <= 2800 and 350 <= fr[1] <= 850:
+        if all(350 <= fr[i] <= 850 for i in range(3, len(fr), 2)):
+            val = 0
+            ok = True
+            for idx, i in enumerate(range(2, len(fr), 2)):
+                mk = fr[i]
+                if 350 <= mk <= 850:
+                    pass
+                elif 950 <= mk <= 1500:
+                    val |= 1 << idx
+                else:
+                    ok = False
+                    break
+            if ok:
+                return (f"SIRC{(len(fr) - 1) // 2}", f"{val:05x}")
+    quantized = tuple(max(1, int(round(p / 200.0))) for p in fr)
+    freq_bucket = int(round(freq / 2000.0)) * 2
+    return ("Q200", f"{freq_bucket}:{len(quantized)}:" + ",".join(map(str, quantized)))
+
+
+def _is_core_match_key(kt: int) -> bool:
+    return kt >= 0 and kt != 2003
+
+
+def _is_standard_key(kt: int) -> bool:
+    return _is_core_match_key(kt) or kt in STANDARD_COLOR_MEMORY_KEY_TYPES
+
+
+def _canonical_kt_semantic_map() -> dict[int, str]:
+    mapping: dict[int, str] = {}
+    for bkey, (kt, _lbl) in BUTTON_KEY_TO_CATALOG.items():
+        if _is_standard_key(kt) and kt not in mapping:
+            mapping[kt] = f"BK:{bkey}"
+    return mapping
+
+
+def _legacy1_digest(conn: sqlite3.Connection) -> tuple[int, str]:
+    h = hashlib.sha256()
+    cnt = 0
+    for rid, data in conn.execute("SELECT remote_id, data FROM key_sets WHERE legacy = 1 ORDER BY remote_id"):
+        cnt += 1
+        h.update(rid.encode("utf-8"))
+        h.update(b"\0")
+        h.update(data)
+        h.update(b"\n")
+    return cnt, h.hexdigest()
+
+
+@dataclass
+class _BackfillKeyEntry:
+    key_type: int
+    key_name: str
+    semantic_id: str
+    primary_freq: int
+    primary_pulses: tuple[int, ...]
+    primary_sid: str | None
+    primary_canon: tuple[str, str] | None
+    alt_freq: int | None = None
+    alt_pulses: tuple[int, ...] | None = None
+    alt_sid: str | None = None
+    alt_canon: tuple[str, str] | None = None
+
+    @property
+    def canon_set(self) -> frozenset[tuple[str, str]]:
+        out: set[tuple[str, str]] = set()
+        if self.primary_canon is not None:
+            out.add(self.primary_canon)
+        if self.alt_canon is not None:
+            out.add(self.alt_canon)
+        return frozenset(out)
+
+
+@dataclass
+class _BackfillCandidate:
+    cand_id: str
+    source_name: str
+    source_priority: int
+    category_id: int
+    brand_idx: int
+    keys: list[_BackfillKeyEntry]
+    core_wf_map: dict[int, frozenset[tuple[str, str]]]
+    std_wf_map: dict[int, frozenset[tuple[str, str]]]
+
+
+def _build_candidate_wf_maps(
+    keys: list[_BackfillKeyEntry],
+) -> tuple[dict[int, frozenset[tuple[str, str]]], dict[int, frozenset[tuple[str, str]]]]:
+    core_acc: dict[int, set[tuple[str, str]]] = defaultdict(set)
+    std_acc: dict[int, set[tuple[str, str]]] = defaultdict(set)
+    for item in keys:
+        cs = item.canon_set
+        if not cs:
+            continue
+        if _is_standard_key(item.key_type):
+            std_acc[item.key_type].update(cs)
+            if _is_core_match_key(item.key_type):
+                core_acc[item.key_type].update(cs)
+    return (
+        {k: frozenset(v) for k, v in core_acc.items()},
+        {k: frozenset(v) for k, v in std_acc.items()},
+    )
+
+
+def _match_candidate_against_target(
+    base_core: dict[int, frozenset[tuple[str, str]]],
+    base_std: dict[int, frozenset[tuple[str, str]]],
+    cand_core: dict[int, frozenset[tuple[str, str]]],
+    cand_std: dict[int, frozenset[tuple[str, str]]],
+) -> tuple[str, int, set[str]]:
+    """Return ('match'|'conflict'|'insufficient', shared_core_count, matched_protocols)."""
+    shared_core = set(base_core) & set(cand_core)
+    if len(shared_core) < 2:
+        return "insufficient", 0, set()
+    # Any conflict on ANY shared standard key immediately disqualifies this candidate.
+    for kt in set(base_std) & set(cand_std):
+        overlap = base_std[kt] & cand_std[kt]
+        if not overlap:
+            return "conflict", len(shared_core), set()
+    protos: set[str] = set()
+    for kt in shared_core:
+        overlap = base_core[kt] & cand_core[kt]
+        if not overlap:
+            return "conflict", len(shared_core), set()
+        for ptag, _payload in overlap:
+            protos.add(ptag)
+    return "match", len(shared_core), protos
+
+
+def _compute_baseline_duplicate_report(
+    base_records: list[tuple[str, int, int, str, str, list[list[object]], dict[int, frozenset[tuple[str, str]]]]],
+    sig_canon: dict[str, tuple[str, str] | None],
+) -> dict:
+    groups: dict[tuple[int, frozenset[tuple[int, tuple[str, str]]]], list[tuple[str, int, str, str, int]]] = defaultdict(list)
+    for rid, cid, bidx, ben, mname, rows, _core in base_records:
+        items: set[tuple[int, tuple[str, str]]] = set()
+        for r in rows:
+            if len(r) < 3 or not r[2]:
+                continue
+            cw = sig_canon.get(str(r[2]))
+            if cw is not None:
+                items.add((int(r[0]), cw))
+        if items:
+            groups[(cid, frozenset(items))].append((rid, bidx, ben, mname, len(rows)))
+
+    dup_groups = [(k, v) for k, v in groups.items() if len(v) >= 2]
+    dup_groups.sort(key=lambda kv: (-len(kv[1]), kv[0][0], kv[1][0][0]))
+    return {
+        "duplicate_group_count": len(dup_groups),
+        "remotes_in_duplicate_groups": sum(len(v) for _k, v in dup_groups),
+        "top_groups": [
+            {
+                "category_id": cid,
+                "count": len(members),
+                "key_count": members[0][4],
+                "samples": [
+                    {"remote_id": m[0], "brand_idx": m[1], "brand_en": m[2], "model_name": m[3]}
+                    for m in members[:5]
+                ],
+            }
+            for (cid, _sig), members in dup_groups[:20]
+        ],
+    }
+
+
+def backfill_existing_remotes(
+    conn: sqlite3.Connection,
+    extra_candidates: list[tuple[str, int, int, int, str, list[ParsedButtonWaveform]]] | None = None,
+    *,
+    dry_run: bool = False,
+    signal_lookup: dict[tuple[int, str], str] | None = None,
+) -> dict:
+    """Strictly two-phase, same-protocol, append-only backfill for baseline R_* remotes.
+
+    Each tuple in extra_candidates is (source_name, source_priority, category_id, brand_idx, cand_id, buttons).
+    Preserves every baseline remote_id, every existing row/sourceSlot, and every key_sets(legacy=1) row.
+    """
+    legacy1_before_cnt, legacy1_before_sha = _legacy1_digest(conn)
+    baseline_count_before = conn.execute(
+        "SELECT COUNT(*) FROM remotes WHERE remote_id NOT LIKE 'R_spec_%_open_%'"
+    ).fetchone()[0]
+
+    kt_to_sem = _canonical_kt_semantic_map()
+    cat_key_by_label: dict[str, str] = {v[1]: f"BK:{k}" for k, v in BUTTON_KEY_TO_CATALOG.items()}
+
+    # Index all existing signals using abs() pulses for exact reuse and canonical waveform decoding.
+    local_sig_lookup: dict[tuple[int, str], str] = signal_lookup if signal_lookup is not None else {}
+    sig_decoded: dict[str, tuple[int, tuple[int, ...]]] = {}
+    sig_canon: dict[str, tuple[str, str] | None] = {}
+    next_os_seq = 1
+    for sid, freq, blob in conn.execute("SELECT signal_id, frequency, pulses FROM signals"):
+        if sid.startswith("OS_"):
+            tail = sid[3:]
+            if tail.isdigit():
+                next_os_seq = max(next_os_seq, int(tail) + 1)
+        csv_text = zlib.decompress(blob).decode("utf-8")
+        pulses = tuple(abs(int(tok.strip())) for tok in csv_text.split(",") if tok.strip() and int(tok.strip()) != 0)
+        norm_csv = ",".join(map(str, pulses))
+        local_sig_lookup.setdefault((int(freq), norm_csv), sid)
+        sig_decoded[sid] = (int(freq), pulses)
+        sig_canon[sid] = decode_canonical_waveform(int(freq), pulses)
+
+    # Load baseline remotes (excluding AC category 2 dynamic protocol remotes) and in-DB open remotes.
+    base_records: list[tuple[str, int, int, str, str, list[list[object]], dict[int, frozenset[tuple[str, str]]]]] = []
+    base_std_maps: dict[str, dict[int, frozenset[tuple[str, str]]]] = {}
+    cands_by_cb: dict[tuple[int, int], list[_BackfillCandidate]] = defaultdict(list)
+    skipped_ac_remotes = 0
+    skipped_low_quality_open = 0
+
+    for rid, cid, bidx, ben, mname, blob in conn.execute(
+        """
+        SELECT r.remote_id, r.category_id, r.brand_idx, r.brand_en, r.model_name, k.data
+        FROM remotes r
+        JOIN key_sets k ON k.remote_id = r.remote_id AND k.legacy = 0
+        ORDER BY r.category_id, r.brand_idx, r.remote_id
+        """
+    ):
+        cid = int(cid)
+        bidx = int(bidx)
+        rows = json.loads(zlib.decompress(blob).decode("utf-8"))
+        is_open = rid.startswith("R_spec_") and "_open_" in rid
+        if cid == 2:
+            if not is_open:
+                skipped_ac_remotes += 1
+            continue
+
+        entries: list[_BackfillKeyEntry] = []
+        for row in rows:
+            if len(row) < 3 or not row[2]:
+                continue
+            kt = int(row[0])
+            kname = str(row[1] or "")
+            psid = str(row[2])
+            asid = str(row[4]) if (len(row) >= 5 and row[4]) else None
+            if psid not in sig_decoded:
+                continue
+            pfreq, ppulses = sig_decoded[psid]
+            pcanon = sig_canon.get(psid)
+            afreq, apulses, acanon = (None, None, None)
+            if asid and asid in sig_decoded:
+                afreq, apulses = sig_decoded[asid]
+                acanon = sig_canon.get(asid)
+            else:
+                asid = None
+            sem_id = kt_to_sem.get(kt) or cat_key_by_label.get(kname) or f"CUSTOM:{kname.lower()}"
+            entries.append(
+                _BackfillKeyEntry(
+                    key_type=kt,
+                    key_name=kname,
+                    semantic_id=sem_id,
+                    primary_freq=pfreq,
+                    primary_pulses=ppulses,
+                    primary_sid=psid,
+                    primary_canon=pcanon,
+                    alt_freq=afreq,
+                    alt_pulses=apulses,
+                    alt_sid=asid,
+                    alt_canon=acanon,
+                )
+            )
+        core_map, std_map = _build_candidate_wf_maps(entries)
+        if is_open:
+            lq_reason = is_low_quality_open_remote(
+                cid, ben or "", mname or "", [(int(r[0]), str(r[1] or "")) for r in rows]
+            )
+            if lq_reason is not None:
+                skipped_low_quality_open += 1
+                continue
+            cands_by_cb[(cid, bidx)].append(
+                _BackfillCandidate(
+                    cand_id=rid,
+                    source_name="catalog_open_layer",
+                    source_priority=1,
+                    category_id=cid,
+                    brand_idx=bidx,
+                    keys=entries,
+                    core_wf_map=core_map,
+                    std_wf_map=std_map,
+                )
+            )
+        else:
+            base_records.append((rid, cid, bidx, ben or "", mname or "", rows, core_map))
+            base_std_maps[rid] = std_map
+
+    # Also register any freshly parsed upstream candidates (not yet inserted into SQLite).
+    if extra_candidates:
+        for src_name, src_prio, cid, bidx, cand_id, btns in extra_candidates:
+            if cid == 2:
+                continue
+            if is_low_quality_open_remote(cid, "", cand_id, [(b.key_type, b.key_name) for b in btns]) is not None:
+                continue
+            entries = []
+            for b in btns:
+                pcanon = decode_canonical_waveform(b.primary_freq, b.primary_pulses)
+                acanon = (
+                    decode_canonical_waveform(b.alt_freq, b.alt_pulses)
+                    if (b.alt_freq and b.alt_pulses)
+                    else None
+                )
+                sem_id = kt_to_sem.get(b.key_type) or b.semantic_id
+                entries.append(
+                    _BackfillKeyEntry(
+                        key_type=b.key_type,
+                        key_name=b.key_name,
+                        semantic_id=sem_id,
+                        primary_freq=b.primary_freq,
+                        primary_pulses=b.primary_pulses,
+                        primary_sid=None,
+                        primary_canon=pcanon,
+                        alt_freq=b.alt_freq,
+                        alt_pulses=b.alt_pulses,
+                        alt_sid=None,
+                        alt_canon=acanon,
+                    )
+                )
+            core_map, std_map = _build_candidate_wf_maps(entries)
+            cands_by_cb[(cid, bidx)].append(
+                _BackfillCandidate(
+                    cand_id=cand_id,
+                    source_name=src_name,
+                    source_priority=src_prio,
+                    category_id=cid,
+                    brand_idx=bidx,
+                    keys=entries,
+                    core_wf_map=core_map,
+                    std_wf_map=std_map,
+                )
+            )
+
+    # Read-only cross-brand match audit (never auto-merged).
+    inv_cands: dict[tuple[int, int, tuple[str, str]], list[tuple[int, _BackfillCandidate]]] = defaultdict(list)
+    for (cid, obidx), clist in cands_by_cb.items():
+        for cand in clist:
+            for kt, cw_set in cand.core_wf_map.items():
+                for cw in cw_set:
+                    inv_cands[(cid, kt, cw)].append((obidx, cand))
+
+    cross_brand_pairs = 0
+    cross_brand_base_ids: set[str] = set()
+    cross_brand_by_cat: Counter[int] = Counter()
+    for rid, cid, bbidx, _ben, _mname, _rows, bcore in base_records:
+        if len(bcore) < 2:
+            continue
+        bstd = base_std_maps[rid]
+        hit_counts: Counter[int] = Counter()
+        cand_objs: dict[int, tuple[int, _BackfillCandidate]] = {}
+        for kt, cw_set in bcore.items():
+            for cw in cw_set:
+                for obidx, cand in inv_cands.get((cid, kt, cw), ()):
+                    if obidx == bbidx:
+                        continue
+                    cid_key = id(cand)
+                    hit_counts[cid_key] += 1
+                    cand_objs[cid_key] = (obidx, cand)
+        matched_this = False
+        for cid_key, cnt in hit_counts.items():
+            if cnt < 2:
+                continue
+            _obidx, cand = cand_objs[cid_key]
+            status, _shared, _protos = _match_candidate_against_target(bcore, bstd, cand.core_wf_map, cand.std_wf_map)
+            if status == "match":
+                cross_brand_pairs += 1
+                matched_this = True
+        if matched_this:
+            cross_brand_base_ids.add(rid)
+            cross_brand_by_cat[cid] += 1
+
+    dup_report = _compute_baseline_duplicate_report(base_records, sig_canon)
+
+    # Phase 1: Strictly match same (category_id, brand_idx), reject conflicts, stage append-only additions.
+    matched_candidate_pairs = 0
+    conflict_pairs = 0
+    inter_cand_kt_conflicts = 0
+    matched_protocols: Counter[str] = Counter()
+    backfilled_by_cat: Counter[int] = Counter()
+    added_keys_by_cat: Counter[int] = Counter()
+    added_by_source: Counter[str] = Counter()
+    reused_signal_refs = 0
+    new_signals_to_insert: list[tuple[str, int, bytes]] = []
+    staged_updates: list[tuple[str, int, bytes]] = []
+    sample_backfills: list[dict] = []
+    sample_conflicts: list[dict] = []
+    estimated_ks_delta_bytes = 0
+    estimated_sig_delta_bytes = 0
+
+    def resolve_or_stage_signal(freq: int, pulses: tuple[int, ...], existing_sid: str | None) -> str:
+        nonlocal next_os_seq, reused_signal_refs
+        nonlocal estimated_sig_delta_bytes
+        if existing_sid is not None and existing_sid in sig_decoded:
+            reused_signal_refs += 1
+            return existing_sid
+        norm_csv = ",".join(map(str, pulses))
+        key = (freq, norm_csv)
+        hit = local_sig_lookup.get(key)
+        if hit is not None:
+            reused_signal_refs += 1
+            return hit
+        sid = f"OS_{next_os_seq}"
+        next_os_seq += 1
+        local_sig_lookup[key] = sid
+        sig_decoded[sid] = (freq, pulses)
+        blob = zlib.compress(norm_csv.encode("utf-8"), level=9)
+        new_signals_to_insert.append((sid, freq, blob))
+        estimated_sig_delta_bytes += len(blob) + len(sid) + 16
+        return sid
+
+    for rid, cid, bidx, ben, mname, orig_rows, bcore in base_records:
+        cands = cands_by_cb.get((cid, bidx))
+        if not cands or len(bcore) < 2:
+            continue
+        bstd = base_std_maps[rid]
+        valid_cands: list[tuple[int, _BackfillCandidate, set[str]]] = []
+        for cand in cands:
+            status, shared_cnt, protos = _match_candidate_against_target(bcore, bstd, cand.core_wf_map, cand.std_wf_map)
+            if status == "conflict":
+                conflict_pairs += 1
+                if len(sample_conflicts) < 20:
+                    sample_conflicts.append({
+                        "baseline_remote_id": rid,
+                        "candidate_id": cand.cand_id,
+                        "category_id": cid,
+                        "brand_idx": bidx,
+                        "shared_core_keys": shared_cnt,
+                    })
+                continue
+            if status == "match":
+                matched_candidate_pairs += 1
+                for pt in protos:
+                    matched_protocols[pt] += 1
+                valid_cands.append((shared_cnt, cand, protos))
+        if not valid_cands:
+            continue
+
+        valid_cands.sort(key=lambda item: (-item[0], item[1].source_priority, -len(item[1].keys), item[1].cand_id))
+        existing_kts = {int(r[0]) for r in orig_rows}
+        existing_sems = {
+            kt_to_sem.get(int(r[0])) or cat_key_by_label.get(str(r[1] or "")) or f"CUSTOM:{str(r[1] or '').lower()}"
+            for r in orig_rows
+        }
+        existing_labels = {str(r[1] or "") for r in orig_rows}
+        existing_slots = {str(r[3]) for r in orig_rows if len(r) >= 4 and r[3] is not None}
+
+        added_rows: list[list[object]] = []
+        chosen_wf_by_kt: dict[int, frozenset[tuple[str, str]]] = {}
+        next_bf_slot = 0
+        for _shared_cnt, cand, _protos in valid_cands:
+            for item in cand.keys:
+                if not _is_standard_key(item.key_type):
+                    continue
+                if item.key_type in chosen_wf_by_kt:
+                    if item.canon_set and chosen_wf_by_kt[item.key_type] and not (item.canon_set & chosen_wf_by_kt[item.key_type]):
+                        inter_cand_kt_conflicts += 1
+                    continue
+                if item.key_type in existing_kts or item.semantic_id in existing_sems or item.key_name in existing_labels:
+                    continue
+                if OPEN_JUNK_KEY_RE.search(item.key_name):
+                    continue
+                while f"bf_{next_bf_slot}" in existing_slots:
+                    next_bf_slot += 1
+                slot = f"bf_{next_bf_slot}"
+                next_bf_slot += 1
+                psid = resolve_or_stage_signal(item.primary_freq, item.primary_pulses, item.primary_sid)
+                asid = (
+                    resolve_or_stage_signal(item.alt_freq, item.alt_pulses, item.alt_sid)
+                    if (item.alt_freq is not None and item.alt_pulses is not None)
+                    else None
+                )
+                added_rows.append([item.key_type, item.key_name, psid, slot, asid])
+                existing_kts.add(item.key_type)
+                existing_sems.add(item.semantic_id)
+                existing_labels.add(item.key_name)
+                existing_slots.add(slot)
+                chosen_wf_by_kt[item.key_type] = item.canon_set
+                added_by_source[cand.source_name] += 1
+
+        if added_rows:
+            merged_rows = list(orig_rows) + added_rows
+            old_blob = zlib.compress(
+                json.dumps(orig_rows, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+                level=9,
+            )
+            new_blob = zlib.compress(
+                json.dumps(merged_rows, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+                level=9,
+            )
+            estimated_ks_delta_bytes += max(0, len(new_blob) - len(old_blob))
+            staged_updates.append((rid, len(merged_rows), new_blob))
+            backfilled_by_cat[cid] += 1
+            added_keys_by_cat[cid] += len(added_rows)
+            if len(sample_backfills) < 20:
+                sample_backfills.append({
+                    "remote_id": rid,
+                    "category_id": cid,
+                    "brand_idx": bidx,
+                    "brand_en": ben,
+                    "model_name": mname,
+                    "keys_before": len(orig_rows),
+                    "keys_added": len(added_rows),
+                    "sample_added_labels": [str(r[1]) for r in added_rows[:8]],
+                })
+
+    # Phase 2: Atomic apply when not dry_run.
+    if not dry_run and (staged_updates or new_signals_to_insert):
+        with conn:
+            if new_signals_to_insert:
+                conn.executemany(
+                    "INSERT INTO signals(signal_id, frequency, pulses) VALUES (?, ?, ?)",
+                    new_signals_to_insert,
+                )
+            for rid, new_kcnt, new_blob in staged_updates:
+                conn.execute(
+                    "UPDATE key_sets SET data = ? WHERE remote_id = ? AND legacy = 0",
+                    (new_blob, rid),
+                )
+                conn.execute(
+                    "UPDATE remotes SET key_count = ? WHERE remote_id = ?",
+                    (new_kcnt, rid),
+                )
+
+        legacy1_after_cnt, legacy1_after_sha = _legacy1_digest(conn)
+        baseline_count_after = conn.execute(
+            "SELECT COUNT(*) FROM remotes WHERE remote_id NOT LIKE 'R_spec_%_open_%'"
+        ).fetchone()[0]
+        if legacy1_after_cnt != legacy1_before_cnt or legacy1_after_sha != legacy1_before_sha:
+            raise RuntimeError("key_sets(legacy=1) changed unexpectedly during backfill")
+        if baseline_count_after != baseline_count_before or baseline_count_after != BASELINE_REMOTE_COUNT:
+            raise RuntimeError(f"Baseline remote count drifted: {baseline_count_after} != {BASELINE_REMOTE_COUNT}")
+    else:
+        legacy1_after_cnt, legacy1_after_sha = legacy1_before_cnt, legacy1_before_sha
+
+    return {
+        "dry_run": dry_run,
+        "baseline_remotes_preserved": baseline_count_before,
+        "legacy1_rows_unchanged": legacy1_after_cnt,
+        "legacy1_sha256": legacy1_after_sha,
+        "skipped_ac_remotes": skipped_ac_remotes,
+        "skipped_low_quality_open_candidates": skipped_low_quality_open,
+        "matched_candidate_pairs": matched_candidate_pairs,
+        "conflict_pairs_rejected": conflict_pairs,
+        "inter_candidate_kt_conflicts_skipped": inter_cand_kt_conflicts,
+        "backfilled_remotes_total": len(staged_updates),
+        "added_keys_total": sum(added_keys_by_cat.values()),
+        "signals_reused_refs": reused_signal_refs,
+        "signals_inserted_new": len(new_signals_to_insert),
+        "backfilled_by_category_id": {str(k): backfilled_by_cat[k] for k in sorted(backfilled_by_cat)},
+        "added_keys_by_category_id": {str(k): added_keys_by_cat[k] for k in sorted(added_keys_by_cat)},
+        "added_keys_by_source": dict(added_by_source.most_common()),
+        "matched_protocols": dict(matched_protocols.most_common()),
+        "cross_brand_matches_not_merged": {
+            "pairs": cross_brand_pairs,
+            "unique_baseline_remotes": len(cross_brand_base_ids),
+            "by_category_id": {str(k): cross_brand_by_cat[k] for k in sorted(cross_brand_by_cat)},
+        },
+        "baseline_duplicate_groups": dup_report,
+        "estimated_delta_bytes": estimated_ks_delta_bytes + estimated_sig_delta_bytes,
+        "sample_backfills": sample_backfills,
+        "sample_conflicts": sample_conflicts,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Database Reset, Signature Loading, and Multi-Source Merge
 # ---------------------------------------------------------------------------
@@ -3189,6 +3973,12 @@ def merge_database(
     smartir_dir: Path | None = None,
     smartir_extra_dir: Path | None = None,
     girr_dir: Path | None = None,
+    flipper_official_dir: Path | None = None,
+    shelly_dir: Path | None = None,
+    irext_dir: Path | None = None,
+    enable_irext: bool = False,
+    dry_run: bool = False,
+    catalog_version: str = TARGET_CATALOG_VERSION,
 ) -> dict:
     source_db = baseline_db or target_db
     if not source_db.is_file():
@@ -3199,6 +3989,11 @@ def merge_database(
     smartir_sha = verify_smartir_clone(smartir_dir) if smartir_dir else None
     smartir_extra_sha = verify_smartir_clone(smartir_extra_dir) if smartir_extra_dir else None
     girr_sha = verify_girrlib_clone(girr_dir) if girr_dir else None
+    flipper_official_sha = verify_flipper_official_clone(flipper_official_dir) if flipper_official_dir else None
+    shelly_sha, shelly_notice_summary, shelly_excluded_tokens = (
+        verify_shelly_clone(shelly_dir) if shelly_dir else (None, [], set())
+    )
+    irext_sha = verify_irext_clone(irext_dir) if irext_dir else None
 
     with tempfile.TemporaryDirectory() as tmpdir:
         work_db = Path(tmpdir) / "catalog_v1_work.db"
@@ -3257,8 +4052,14 @@ def merge_database(
                 model_name: str,
                 buttons: list[ParsedButtonWaveform],
             ) -> None:
-                if len(buttons) < MIN_BUTTONS_PER_REMOTE:
-                    stats_rejection[f"{source_name}:fewer_than_3_buttons"] += 1
+                lq_reason = is_low_quality_open_remote(
+                    category_id,
+                    brand_desc.name_en,
+                    model_name,
+                    [(b.key_type, b.key_name) for b in buttons],
+                )
+                if lq_reason is not None:
+                    stats_rejection[f"{source_name}:{lq_reason}"] += 1
                     return
                 wf_sig = remote_waveform_set_signature(buttons)
                 if wf_sig in existing_waveforms[(category_id, brand_desc.norm_key)]:
@@ -3613,6 +4414,127 @@ def merge_database(
                             buttons=buttons,
                         )
 
+            # --- 5. Optional Source E: flipperdevices/IRDB (MIT) ---
+            if flipper_official_dir is not None:
+                for root, dirs, files in os.walk(flipper_official_dir):
+                    dirs[:] = sorted(d for d in dirs if d not in {".git", ".github", "_Converted_"})
+                    for fname in sorted(files):
+                        if not fname.lower().endswith(".ir"):
+                            continue
+                        ir_path = Path(root) / fname
+                        rel = ir_path.relative_to(flipper_official_dir).as_posix()
+                        if any(rel.startswith(pref) for pref in FORBIDDEN_PATH_PREFIXES):
+                            stats_rejection["flipper_official:forbidden_path"] += 1
+                            continue
+                        text = ir_path.read_text(encoding="utf-8", errors="replace")
+                        hit = _has_forbidden_content(text)
+                        if hit:
+                            stats_rejection[f"flipper_official:forbidden_content:{hit}"] += 1
+                            continue
+                        stats_scanned["flipper_official"] += 1
+                        parts = rel.split("/")
+                        top_folder = parts[0]
+                        raw_brand_folder = parts[1] if len(parts) >= 3 else "_ROOT_"
+                        sub_dirs = parts[2:-1] if len(parts) > 3 else []
+                        comments, buttons = parse_flipper_ir_file(text, protocol_counter, skipped_protocol_counter)
+                        if not buttons:
+                            stats_rejection["flipper_official:no_valid_buttons"] += 1
+                            continue
+                        if top_folder in FOLDER_TO_CATEGORY_ID:
+                            category_id = FOLDER_TO_CATEGORY_ID[top_folder]
+                        else:
+                            bkeys_fo = {b.semantic_id[3:] for b in buttons if b.semantic_id.startswith("BK:")}
+                            inferred_cid = classify_lirc_category(raw_brand_folder, ir_path.stem, ir_path.stem, comments, bkeys_fo)
+                            if inferred_cid is None:
+                                stats_rejection["flipper_official:unmapped_category"] += 1
+                                continue
+                            category_id = inferred_cid
+                        brand_desc = aligner.identify(top_folder, raw_brand_folder, ir_path.stem)
+                        if brand_desc is None:
+                            stats_rejection["flipper_official:unknown_brand"] += 1
+                            continue
+                        real_model = extract_real_model_name(ir_path.stem, sub_dirs, comments, brand_desc.name_en, raw_brand_folder)
+                        if not real_model:
+                            stats_rejection["flipper_official:generic_model_name"] += 1
+                            continue
+                        register_candidate(
+                            source_name=UPSTREAM_FLIPPER_OFFICIAL_SLUG,
+                            source_priority=5,
+                            rel_path=f"flipper_official:{rel}",
+                            category_id=category_id,
+                            brand_desc=brand_desc,
+                            model_name=real_model,
+                            buttons=buttons,
+                        )
+
+            # --- 6. Optional Source F: allterco/shelly-ir-database (Apache-2.0 + NOTICE filtering) ---
+            if shelly_dir is not None:
+                for root, dirs, files in os.walk(shelly_dir):
+                    dirs[:] = sorted(d for d in dirs if d not in {".git", ".github", "_Converted_"})
+                    for fname in sorted(files):
+                        if fname.lower() in {"license", "license.txt", "notice", "readme.md"}:
+                            continue
+                        fpath = Path(root) / fname
+                        rel = fpath.relative_to(shelly_dir).as_posix()
+                        rel_low = rel.lower()
+                        if any(rel.startswith(pref) for pref in FORBIDDEN_PATH_PREFIXES):
+                            stats_rejection["shelly:forbidden_path"] += 1
+                            continue
+                        if any(tok in rel_low for tok in shelly_excluded_tokens):
+                            stats_rejection["shelly:notice_excluded_subsource"] += 1
+                            continue
+                        if not fname.lower().endswith(".ir"):
+                            if fname.lower().endswith((".json", ".conf", ".txt", ".yaml", ".yml")):
+                                stats_rejection[f"shelly:unsupported_format:{fpath.suffix.lower()}"] += 1
+                            continue
+                        text = fpath.read_text(encoding="utf-8", errors="replace")
+                        hit = _has_forbidden_content(text)
+                        if hit:
+                            stats_rejection[f"shelly:forbidden_content:{hit}"] += 1
+                            continue
+                        if any(tok in text[:1024].lower() for tok in shelly_excluded_tokens):
+                            stats_rejection["shelly:notice_excluded_header"] += 1
+                            continue
+                        stats_scanned["shelly"] += 1
+                        parts = rel.split("/")
+                        top_folder = parts[0]
+                        raw_brand_folder = parts[1] if len(parts) >= 3 else "_ROOT_"
+                        sub_dirs = parts[2:-1] if len(parts) > 3 else []
+                        comments, buttons = parse_flipper_ir_file(text, protocol_counter, skipped_protocol_counter)
+                        if not buttons:
+                            stats_rejection["shelly:no_valid_buttons"] += 1
+                            continue
+                        if top_folder in FOLDER_TO_CATEGORY_ID:
+                            category_id = FOLDER_TO_CATEGORY_ID[top_folder]
+                        else:
+                            bkeys_sh = {b.semantic_id[3:] for b in buttons if b.semantic_id.startswith("BK:")}
+                            inferred_cid = classify_lirc_category(raw_brand_folder, fpath.stem, fpath.stem, comments, bkeys_sh)
+                            if inferred_cid is None:
+                                stats_rejection["shelly:unmapped_category"] += 1
+                                continue
+                            category_id = inferred_cid
+                        brand_desc = aligner.identify(top_folder, raw_brand_folder, fpath.stem)
+                        if brand_desc is None:
+                            stats_rejection["shelly:unknown_brand"] += 1
+                            continue
+                        real_model = extract_real_model_name(fpath.stem, sub_dirs, comments, brand_desc.name_en, raw_brand_folder)
+                        if not real_model:
+                            stats_rejection["shelly:generic_model_name"] += 1
+                            continue
+                        register_candidate(
+                            source_name=UPSTREAM_SHELLY_SLUG,
+                            source_priority=6,
+                            rel_path=f"shelly:{rel}",
+                            category_id=category_id,
+                            brand_desc=brand_desc,
+                            model_name=real_model,
+                            buttons=buttons,
+                        )
+
+            # --- 7. Optional Source G: irext/database (MIT, explicitly gated by --enable-irext) ---
+            if irext_dir is not None and not enable_irext:
+                stats_rejection["irext:verified_but_not_enabled"] += 1
+
             # --- Materialize Deduplicated Candidates into SQLite ---
             new_signals_to_insert: list[tuple[str, int, bytes]] = []
             new_remotes_to_insert: list[tuple[str, int, str, int, str, str, int, str, int]] = []
@@ -3755,23 +4677,40 @@ def merge_database(
             active_sources = [UPSTREAM_FLIPPER_SLUG]
             active_licenses = ["CC0-1.0"]
             meta_rows: list[tuple[str, str]] = [
-                ("version", TARGET_CATALOG_VERSION),
+                ("version", catalog_version),
                 ("open_irdb_commit", flipper_sha),
                 ("open_irdb_cc0_since", CC0_INTRO_COMMIT),
             ]
             if lirc_sha:
                 active_sources.append(UPSTREAM_LIRC_SLUG)
-                active_licenses.append("GPL-2.0-or-later")
+                if "GPL-2.0-or-later" not in active_licenses:
+                    active_licenses.append("GPL-2.0-or-later")
                 meta_rows.append(("lirc_remotes_commit", lirc_sha))
             if smartir_sha:
                 active_sources.append(UPSTREAM_SMARTIR_SLUG)
-                active_licenses.append("MIT")
+                if "MIT" not in active_licenses:
+                    active_licenses.append("MIT")
                 meta_rows.append(("smartir_commit", smartir_sha))
             if smartir_extra_sha:
                 meta_rows.append(("smartir_extra_commit", smartir_extra_sha))
             if girr_sha:
                 active_sources.append(UPSTREAM_GIRRLIB_SLUG)
                 meta_rows.append(("girrlib_commit", girr_sha))
+            if flipper_official_sha:
+                active_sources.append(UPSTREAM_FLIPPER_OFFICIAL_SLUG)
+                if "MIT" not in active_licenses:
+                    active_licenses.append("MIT")
+                meta_rows.append(("flipper_official_commit", flipper_official_sha))
+            if shelly_sha:
+                active_sources.append(UPSTREAM_SHELLY_SLUG)
+                if "Apache-2.0" not in active_licenses:
+                    active_licenses.append("Apache-2.0")
+                meta_rows.append(("shelly_ir_commit", shelly_sha))
+            if irext_sha and enable_irext:
+                active_sources.append(UPSTREAM_IREXT_SLUG)
+                if "MIT" not in active_licenses:
+                    active_licenses.append("MIT")
+                meta_rows.append(("irext_database_commit", irext_sha))
 
             meta_rows.append(("open_irdb_source", ",".join(active_sources)))
             meta_rows.append(("open_irdb_license", ",".join(active_licenses)))
@@ -3811,6 +4750,8 @@ def merge_database(
                     "DELETE FROM brands WHERE NOT EXISTS (SELECT 1 FROM remotes r WHERE r.brand_idx = brands.brand_idx)"
                 )
 
+            backfill_report = backfill_existing_remotes(conn, dry_run=False, signal_lookup=signal_lookup)
+
             conn.execute("VACUUM")
 
             after_cat_1_11 = conn.execute(
@@ -3831,17 +4772,20 @@ def merge_database(
         finally:
             conn.close()
 
-        check_report = check_database(work_db)
+        check_report = check_database(work_db, expected_version=catalog_version)
         if check_report["status"] != "PASS":
             raise RuntimeError(f"Merged database failed integrity check: {check_report['errors']}")
 
-        shutil.copy2(work_db, target_db)
+        size_after = work_db.stat().st_size
+        if not dry_run:
+            shutil.copy2(work_db, target_db)
 
-    size_after = target_db.stat().st_size
     delta_bytes = size_after - size_before
     return {
-        "mode": "merge",
+        "mode": "merge_dry_run" if dry_run else "merge",
+        "dry_run": dry_run,
         "status": "PASS",
+        "catalog_version": catalog_version,
         "sources": {
             UPSTREAM_FLIPPER_SLUG: {"commit": flipper_sha, "cc0_since": CC0_INTRO_COMMIT, "license": "CC0-1.0"},
             **(
@@ -3855,6 +4799,31 @@ def merge_database(
             **(
                 {UPSTREAM_GIRRLIB_SLUG: {"commit": girr_sha, "license": "CC0-1.0"}}
                 if girr_sha else {}
+            ),
+            **(
+                {UPSTREAM_FLIPPER_OFFICIAL_SLUG: {"commit": flipper_official_sha, "license": "MIT"}}
+                if flipper_official_sha else {}
+            ),
+            **(
+                {
+                    UPSTREAM_SHELLY_SLUG: {
+                        "commit": shelly_sha,
+                        "license": "Apache-2.0",
+                        "notice_excluded_tokens": sorted(shelly_excluded_tokens)[:30],
+                        "notice_lines": len(shelly_notice_summary),
+                    }
+                }
+                if shelly_sha else {}
+            ),
+            **(
+                {
+                    UPSTREAM_IREXT_SLUG: {
+                        "commit": irext_sha,
+                        "license": "MIT",
+                        "status": "enabled" if enable_irext else "verified_not_enabled",
+                    }
+                }
+                if irext_sha else {}
             ),
         },
         "size": {
@@ -3897,6 +4866,76 @@ def merge_database(
         },
         "rejections": dict(stats_rejection.most_common(40)),
         "scanned_by_source": dict(stats_scanned.most_common()),
+        "backfill": backfill_report,
+    }
+
+
+def run_backfill_command(
+    target_db: Path,
+    *,
+    baseline_db: Path | None = None,
+    dry_run: bool = False,
+    catalog_version: str | None = None,
+) -> dict:
+    """Run strict two-phase backfill against existing DB (dry-run never modifies target_db)."""
+    source_db = baseline_db or target_db
+    if not source_db.is_file():
+        raise FileNotFoundError(f"Catalog database not found: {source_db}")
+
+    size_before = source_db.stat().st_size
+    with tempfile.TemporaryDirectory() as tmpdir:
+        work_db = Path(tmpdir) / "catalog_v1_backfill.db"
+        shutil.copy2(source_db, work_db)
+
+        conn = sqlite3.connect(str(work_db))
+        try:
+            # Always apply to the isolated temp copy so we measure exact post-VACUUM DB size safely.
+            bf_report = backfill_existing_remotes(conn, dry_run=False)
+            if catalog_version is not None:
+                with conn:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO catalog_metadata(key, value) VALUES ('version', ?)",
+                        (catalog_version,),
+                    )
+            conn.execute("VACUUM")
+        finally:
+            conn.close()
+
+        expected_ver = catalog_version or TARGET_CATALOG_VERSION
+        check_report = check_database(work_db, expected_version=expected_ver)
+        size_after = work_db.stat().st_size
+        if check_report["status"] != "PASS":
+            raise RuntimeError(f"Backfilled database failed integrity check: {check_report['errors']}")
+
+        if not dry_run:
+            shutil.copy2(work_db, target_db)
+
+    bf_report["dry_run"] = dry_run
+    delta_bytes = size_after - size_before
+    return {
+        "mode": "backfill_dry_run" if dry_run else "backfill",
+        "dry_run": dry_run,
+        "status": "PASS",
+        "source_db": str(source_db),
+        "target_db": str(target_db),
+        "size": {
+            "before_bytes": size_before,
+            "projected_after_bytes": size_after,
+            "projected_after_mib": round(size_after / (1024.0 * 1024.0), 2),
+            "delta_bytes": delta_bytes,
+            "delta_kib": round(delta_bytes / 1024.0, 2),
+            "max_db_size_bytes": MAX_DB_SIZE_BYTES,
+            "max_db_size_mib": round(MAX_DB_SIZE_BYTES / (1024.0 * 1024.0), 2),
+        },
+        "backfill": bf_report,
+        "check_summary": {
+            "status": check_report["status"],
+            "catalog_version": check_report.get("catalog_version"),
+            "total_remotes": check_report.get("total_remotes"),
+            "baseline_remotes": check_report.get("baseline_remotes"),
+            "open_irdb_remotes": check_report.get("open_irdb_remotes"),
+            "total_signals": check_report.get("total_signals"),
+        },
     }
 
 
@@ -3907,7 +4946,7 @@ def merge_database(
 ALLOWED_OPEN_CATALOG_LICENSES = {"CC0-1.0", "GPL-2.0-or-later", "MIT", "GPL-3.0-or-later", "LGPL-2.1-or-later", "Apache-2.0", "BSD-3-Clause"}
 
 
-def check_database(db_path: Path) -> dict:
+def check_database(db_path: Path, expected_version: str = TARGET_CATALOG_VERSION) -> dict:
     if not db_path.is_file():
         return {"mode": "check", "status": "FAIL", "errors": [{"kind": "missing_db", "path": str(db_path)}]}
 
@@ -3926,11 +4965,11 @@ def check_database(db_path: Path) -> dict:
             errors.append({"kind": "quick_check_failed", "detail": quick_check})
 
         meta = dict(conn.execute("SELECT key, value FROM catalog_metadata").fetchall())
-        if meta.get("version") != TARGET_CATALOG_VERSION:
+        if meta.get("version") != expected_version:
             errors.append({
                 "kind": "catalog_version_mismatch",
                 "actual": meta.get("version"),
-                "expected": TARGET_CATALOG_VERSION,
+                "expected": expected_version,
             })
 
         declared_licenses = [x.strip() for x in (meta.get("open_irdb_license") or "").split(",") if x.strip()]
@@ -4302,6 +5341,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--smartir-dir", type=Path, default=None, help="Local clone of smartHomeHub/SmartIR (MIT).")
     parser.add_argument("--smartir-extra-dir", type=Path, default=None, help="Optional MIT SmartIR fork directory.")
     parser.add_argument("--girr-dir", type=Path, default=None, help="Local clone of bengtmartensson/GirrLib (CC0-1.0).")
+    parser.add_argument("--flipper-official-dir", type=Path, default=None, help="Local clone of flipperdevices/IRDB (MIT).")
+    parser.add_argument("--shelly-dir", type=Path, default=None, help="Local clone of allterco/shelly-ir-database (Apache-2.0 + NOTICE filter).")
+    parser.add_argument("--irext-dir", type=Path, default=None, help="Local clone of irext/database (MIT, gated by --enable-irext).")
+    parser.add_argument("--enable-irext", action="store_true", help="Explicitly enable irext/database ingestion after upstream audit.")
+    parser.add_argument("--backfill-only", action="store_true", help="Run strictly two-phase backfill against existing DB without resetting open layer.")
+    parser.add_argument("--dry-run", action="store_true", help="Compute changes and projected DB size on an isolated temp copy without writing target DB.")
+    parser.add_argument("--report-json", type=Path, default=None, help="Optional path to write full JSON report.")
+    parser.add_argument("--catalog-version", type=str, default=None, help="Optional override for catalog_metadata.version (default keeps TARGET_CATALOG_VERSION).")
     parser.add_argument("--check", action="store_true", help="Run read-only offline verification.")
     parser.add_argument(
         "--sanitize",
@@ -4310,27 +5357,47 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    def emit(rep: dict) -> int:
+        payload = json.dumps(rep, ensure_ascii=False, indent=2)
+        if args.report_json is not None:
+            args.report_json.parent.mkdir(parents=True, exist_ok=True)
+            args.report_json.write_text(payload + "\n", encoding="utf-8")
+        print(payload)
+        return 0 if rep.get("status") == "PASS" else 1
+
     if args.sanitize:
-        report = sanitize_catalog_database(args.db.resolve())
-        print(json.dumps(report, ensure_ascii=False, indent=2))
-        return 0 if report["status"] == "PASS" else 1
+        return emit(sanitize_catalog_database(args.db.resolve()))
+
+    if args.backfill_only:
+        return emit(
+            run_backfill_command(
+                target_db=args.db.resolve(),
+                baseline_db=args.baseline_db.resolve() if args.baseline_db else None,
+                dry_run=args.dry_run,
+                catalog_version=args.catalog_version,
+            )
+        )
 
     if args.check or args.irdb_dir is None:
-        report = check_database(args.db)
-        print(json.dumps(report, ensure_ascii=False, indent=2))
-        return 0 if report["status"] == "PASS" else 1
+        return emit(check_database(args.db, expected_version=args.catalog_version or TARGET_CATALOG_VERSION))
 
-    report = merge_database(
-        irdb_dir=args.irdb_dir.resolve(),
-        target_db=args.db.resolve(),
-        baseline_db=args.baseline_db.resolve() if args.baseline_db else None,
-        lirc_dir=args.lirc_dir.resolve() if args.lirc_dir else None,
-        smartir_dir=args.smartir_dir.resolve() if args.smartir_dir else None,
-        smartir_extra_dir=args.smartir_extra_dir.resolve() if args.smartir_extra_dir else None,
-        girr_dir=args.girr_dir.resolve() if args.girr_dir else None,
+    return emit(
+        merge_database(
+            irdb_dir=args.irdb_dir.resolve(),
+            target_db=args.db.resolve(),
+            baseline_db=args.baseline_db.resolve() if args.baseline_db else None,
+            lirc_dir=args.lirc_dir.resolve() if args.lirc_dir else None,
+            smartir_dir=args.smartir_dir.resolve() if args.smartir_dir else None,
+            smartir_extra_dir=args.smartir_extra_dir.resolve() if args.smartir_extra_dir else None,
+            girr_dir=args.girr_dir.resolve() if args.girr_dir else None,
+            flipper_official_dir=args.flipper_official_dir.resolve() if args.flipper_official_dir else None,
+            shelly_dir=args.shelly_dir.resolve() if args.shelly_dir else None,
+            irext_dir=args.irext_dir.resolve() if args.irext_dir else None,
+            enable_irext=args.enable_irext,
+            dry_run=args.dry_run,
+            catalog_version=args.catalog_version or TARGET_CATALOG_VERSION,
+        )
     )
-    print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 0 if report["status"] == "PASS" else 1
 
 
 if __name__ == "__main__":
