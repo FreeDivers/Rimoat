@@ -6,8 +6,8 @@ package org.qinyan.rimoat.data.ac
  * Portions of the multi-section checksum and byte-inversion rules (such as Kelvinator/Gree block
  * nibble sums, Coolix/Bosch144 inverted byte pairs, Whirlpool dual-section XOR, Fujitsu trailing
  * sub-frame sum, Samsung nibble sum, and Toshiba 9-byte XOR duplication) correspond to open-source
- * protocol definitions in `crankyoldgit/IRremoteESP8266` (licensed under `LGPL-2.1-or-later`,
- * compatible with `GPL-3.0-or-later`).
+ * protocol definitions in `crankyoldgit/IRremoteESP8266` v2.9.0 (licensed under `LGPL-2.1-only`;
+ * relicensed for compatibility with `GPL-3.0-or-later` under Section 3).
  */
 internal object AcChecksumEngine {
     const val CS_NONE: Int = 0

@@ -459,6 +459,167 @@ class AcProtocolEngineRegressionTest {
     }
 
     @Test
+    fun batch1CoolixDaikin152AndPanasonic216MatchIrRemoteEsp8266BitForBit(): Unit = runBlocking {
+        val store = AcSignalStore(RuntimeEnvironment.getApplication())
+        val base = AcSettings(powerOn = true, temperature = 24, mode = AcMode.COOL, fanSpeed = AcFanSpeed.AUTO)
+
+        fun decodeCoolixMsb(pulses: IntArray): IntArray {
+            val bits = IntArray(96)
+            var idx = 0
+            for (p in 3 until 99 step 2) bits[idx++] = if (pulses[p] > 1000) 1 else 0
+            for (p in 103 until 199 step 2) bits[idx++] = if (pulses[p] > 1000) 1 else 0
+            return IntArray(12) { byteIdx ->
+                var v = 0
+                for (b in 0 until 8) {
+                    if (bits[byteIdx * 8 + b] != 0) v = v or (1 shl (7 - b))
+                }
+                v
+            }
+        }
+
+        fun assertCoolixCmd(pid: Int, expectedFreq: Int, expectedCmd24: Int, raw: IrSignal.Raw) {
+            assertEquals("Carrier Hz for P$pid", expectedFreq, raw.frequencyHz)
+            val m = decodeCoolixMsb(raw.patternMicros)
+            val b0 = (expectedCmd24 ushr 16) and 0xFF
+            val b1 = (expectedCmd24 ushr 8) and 0xFF
+            val b2 = expectedCmd24 and 0xFF
+            assertArrayEquals(
+                "Coolix P$pid 0x${expectedCmd24.toString(16)}",
+                intArrayOf(b0, b0 xor 0xFF, b1, b1 xor 0xFF, b2, b2 xor 0xFF, b0, b0 xor 0xFF, b1, b1 xor 0xFF, b2, b2 xor 0xFF),
+                m
+            )
+        }
+
+        // 1. Coolix P27 (39.5 kHz) and P28 (38 kHz): standalone IRCoolixAC commands with parity & repeat.
+        for ((pid, freq) in listOf(27 to 39_500, 28 to 38_000)) {
+            val actions = store.availableActions(pid)
+            assertTrue(actions.containsAll(setOf(AcAction.WIND_DIRECTION, AcAction.LIGHT, AcAction.TURBO, AcAction.SLEEP, AcAction.CLEAN)))
+            assertFalse("P$pid must not expose HORIZONTAL_SWING due to 0xB5F5A2 collision", AcAction.HORIZONTAL_SWING in actions)
+            assertFalse("P$pid must not expose TIMER (requires COOLIX48)", AcAction.TIMER in actions)
+            assertFalse(AcAction.ECO in actions)
+            assertFalse(AcAction.COMFORT in actions)
+            assertFalse(AcAction.QUIET in actions)
+
+            assertCoolixCmd(pid, freq, 0xB27BE0, store.encode(pid, base.apply(AcAction.POWER_OFF), AcAction.POWER_OFF).single())
+            assertCoolixCmd(pid, freq, 0xB26BE0, store.encode(pid, base.copy(windDirection = AcWindDirection.AUTO), AcAction.WIND_DIRECTION).single())
+            assertCoolixCmd(pid, freq, 0xB20FE0, store.encode(pid, base.copy(windDirection = AcWindDirection.UP), AcAction.WIND_DIRECTION).single())
+            assertCoolixCmd(pid, freq, 0xB2E003, store.encode(pid, base.apply(AcAction.SLEEP), AcAction.SLEEP).single())
+            assertCoolixCmd(pid, freq, 0xB5F5A2, store.encode(pid, base.apply(AcAction.TURBO), AcAction.TURBO).single())
+            assertCoolixCmd(pid, freq, 0xB5F5A5, store.encode(pid, base.apply(AcAction.LIGHT), AcAction.LIGHT).single())
+            assertCoolixCmd(pid, freq, 0xB5F5AA, store.encode(pid, base.apply(AcAction.CLEAN), AcAction.CLEAN).single())
+        }
+
+        // 2. Daikin152 P630: SwingV low nibble preserves Fan high nibble; Powerful/Quiet/Comfort/Econo rules match upstream.
+        fun decodeDaikin152Lsb(pulses: IntArray): IntArray {
+            val bits = IntArray(152)
+            for (i in 0 until 152) {
+                bits[i] = if (pulses[15 + i * 2] > 800) 1 else 0
+            }
+            return IntArray(19) { byteIdx ->
+                var v = 0
+                for (b in 0 until 8) {
+                    if (bits[byteIdx * 8 + b] != 0) v = v or (1 shl b)
+                }
+                v
+            }
+        }
+
+        val p630Actions = store.availableActions(630)
+        assertTrue(p630Actions.containsAll(setOf(AcAction.WIND_DIRECTION, AcAction.TURBO, AcAction.QUIET, AcAction.ECO, AcAction.COMFORT)))
+        assertFalse(AcAction.HORIZONTAL_SWING in p630Actions)
+        assertFalse(AcAction.LIGHT in p630Actions)
+        assertFalse(AcAction.ION in p630Actions)
+        assertFalse(AcAction.TIMER in p630Actions)
+
+        for (fan in AcFanSpeed.entries) {
+            val noSwing = decodeDaikin152Lsb(
+                store.encode(630, base.copy(fanSpeed = fan, windDirection = AcWindDirection.AUTO), AcAction.FAN).single().patternMicros
+            )
+            val withSwing = decodeDaikin152Lsb(
+                store.encode(630, base.copy(fanSpeed = fan, windDirection = AcWindDirection.UP), AcAction.WIND_DIRECTION).single().patternMicros
+            )
+            assertEquals("P630 Fan high nibble must be preserved for $fan", noSwing[8] and 0xF0, withSwing[8] and 0xF0)
+            assertEquals("P630 SwingV low nibble must be 0x0F for $fan", 0x0F, withSwing[8] and 0x0F)
+            assertEquals(withSwing.take(18).sum() and 0xFF, withSwing[18])
+        }
+
+        val p630Powerful = decodeDaikin152Lsb(store.encode(630, base.apply(AcAction.TURBO), AcAction.TURBO).single().patternMicros)
+        assertEquals(0x01, p630Powerful[13] and 0x21)
+        assertEquals(0x00, p630Powerful[16] and 0x06)
+        assertEquals(p630Powerful.take(18).sum() and 0xFF, p630Powerful[18])
+
+        val p630Quiet = decodeDaikin152Lsb(
+            store.encode(630, base.copy(turboOn = true).apply(AcAction.QUIET), AcAction.QUIET).single().patternMicros
+        )
+        assertEquals(0x20, p630Quiet[13] and 0x21)
+        assertEquals(p630Quiet.take(18).sum() and 0xFF, p630Quiet[18])
+
+        val p630Econo = decodeDaikin152Lsb(
+            store.encode(630, base.copy(turboOn = true).apply(AcAction.ECO), AcAction.ECO).single().patternMicros
+        )
+        assertEquals(0x00, p630Econo[13] and 0x01)
+        assertEquals(0x04, p630Econo[16] and 0x06)
+        assertEquals(p630Econo.take(18).sum() and 0xFF, p630Econo[18])
+
+        val p630Comfort = decodeDaikin152Lsb(
+            store.encode(630, base.copy(turboOn = true, fanSpeed = AcFanSpeed.HIGH, windDirection = AcWindDirection.UP).apply(AcAction.COMFORT), AcAction.COMFORT).single().patternMicros
+        )
+        assertEquals(0xA0, p630Comfort[8])
+        assertEquals(0x00, p630Comfort[13] and 0x01)
+        assertEquals(0x02, p630Comfort[16] and 0x06)
+        assertEquals(p630Comfort.take(18).sum() and 0xFF, p630Comfort[18])
+
+        // 3. Panasonic P509 (kPanasonicJke): SwingV low nibble preserves Fan; Quiet/Powerful mutually exclusive; 0xF4 checksum.
+        fun decodePanasonic216Lsb(pulses: IntArray): IntArray {
+            val bits = IntArray(216)
+            var cursor = 0
+            for (p in 3 until 131 step 2) bits[cursor++] = if (pulses[p] > 800) 1 else 0
+            for (p in 135 until 439 step 2) bits[cursor++] = if (pulses[p] > 800) 1 else 0
+            return IntArray(27) { byteIdx ->
+                var v = 0
+                for (b in 0 until 8) {
+                    if (bits[byteIdx * 8 + b] != 0) v = v or (1 shl b)
+                }
+                v
+            }
+        }
+
+        val p509Actions = store.availableActions(509)
+        assertTrue(p509Actions.containsAll(setOf(AcAction.WIND_DIRECTION, AcAction.QUIET, AcAction.TURBO)))
+        assertFalse("kPanasonicJke P509 must not expose HORIZONTAL_SWING", AcAction.HORIZONTAL_SWING in p509Actions)
+        assertFalse("kPanasonicJke P509 must not expose ION", AcAction.ION in p509Actions)
+        assertFalse("P509 must not expose TIMER", AcAction.TIMER in p509Actions)
+
+        val expectedSwingV = mapOf(
+            AcWindDirection.AUTO to 0x0F,
+            AcWindDirection.UP to 0x01,
+            AcWindDirection.MIDDLE to 0x03,
+            AcWindDirection.DOWN to 0x05
+        )
+        val p509FanHigh = decodePanasonic216Lsb(
+            store.encode(509, base.copy(fanSpeed = AcFanSpeed.HIGH), AcAction.FAN).single().patternMicros
+        )[16] and 0xF0
+        for ((dir, nib) in expectedSwingV) {
+            val bs = decodePanasonic216Lsb(
+                store.encode(509, base.copy(fanSpeed = AcFanSpeed.HIGH, windDirection = dir), AcAction.WIND_DIRECTION).single().patternMicros
+            )
+            assertEquals("P509 Fan high nibble must be preserved for $dir", p509FanHigh, bs[16] and 0xF0)
+            assertEquals("P509 SwingV low nibble for $dir", nib, bs[16] and 0x0F)
+            assertEquals((bs.take(26).sum() + 0xF4) and 0xFF, bs[26])
+        }
+
+        val p509Powerful = decodePanasonic216Lsb(store.encode(509, base.apply(AcAction.TURBO), AcAction.TURBO).single().patternMicros)
+        assertEquals(0x20, p509Powerful[21] and 0x21)
+        assertEquals((p509Powerful.take(26).sum() + 0xF4) and 0xFF, p509Powerful[26])
+
+        val p509Quiet = decodePanasonic216Lsb(
+            store.encode(509, base.copy(turboOn = true).apply(AcAction.QUIET), AcAction.QUIET).single().patternMicros
+        )
+        assertEquals(0x01, p509Quiet[21] and 0x21)
+        assertEquals((p509Quiet.take(26).sum() + 0xF4) and 0xFF, p509Quiet[26])
+    }
+
+    @Test
     fun temperatureInvarianceRawSignalMatchingDefensiveCloningAndLegacyDbCleanupWorkOffline(): Unit = runBlocking {
         val app = RuntimeEnvironment.getApplication()
         val store = AcSignalStore(app)

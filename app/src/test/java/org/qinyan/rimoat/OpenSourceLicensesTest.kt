@@ -150,6 +150,7 @@ class OpenSourceLicensesTest {
             "ISC",
             "Apache-2.0",
             "EPL-2.0",
+            "LGPL-2.1-only",
             "LGPL-2.1-or-later",
             "LGPL-3.0",
             "LGPL-3.0-only",
@@ -173,6 +174,19 @@ class OpenSourceLicensesTest {
             assertNotEquals("Ambiguous bare GPL-2.0 is disallowed: ${entry.id}", "GPL-2.0", entry.license)
             assertFalse("probonopd/irdb custom terms are disallowed: ${entry.id}", entry.id.contains("probonopd/irdb", ignoreCase = true))
             assertTrue("Unapproved license ${entry.license} on ${entry.id}", entry.license in allowedAll)
+            if (entry.license == "LGPL-2.1-only") {
+                val combinedDocs = entry.documents.joinToString("\n") { catalog.documents.getValue(it) }
+                assertTrue(
+                    "LGPL-2.1-only entry ${entry.id} must bundle full LGPL 2.1 text",
+                    combinedDocs.contains("GNU LESSER GENERAL PUBLIC LICENSE") &&
+                        combinedDocs.contains("Version 2.1, February 1999")
+                )
+                assertTrue(
+                    "LGPL-2.1-only entry ${entry.id} must document Section 3 GPL-3.0 compatibility",
+                    combinedDocs.contains("Section 3", ignoreCase = true) &&
+                        combinedDocs.contains("GPL-3.0", ignoreCase = true)
+                )
+            }
             if (entry.license in allowedReferenceLicenses) {
                 assertTrue(
                     "Documentation/reference license ${entry.license} cannot be used on Maven code artifact ${entry.id}",
@@ -181,12 +195,21 @@ class OpenSourceLicensesTest {
             }
         }
 
+        val irRemote = catalog.libraries.single { it.id == "reference:crankyoldgit/IRremoteESP8266" }
+        assertEquals("2.9.0", irRemote.version)
+        assertEquals("LGPL-2.1-only", irRemote.license)
+        val irRemoteDoc = irRemote.documents.joinToString("\n") { catalog.documents.getValue(it) }
+        assertTrue(irRemoteDoc.contains("Section 3"))
+        assertTrue(irRemoteDoc.contains("GPL-3.0-or-later"))
+        assertTrue(irRemoteDoc.contains("Version 2.1, February 1999"))
+
         val rawJson = Json.parseToJsonElement(catalogFile().readText()).jsonObject
         val standardRegistry = rawJson.getValue("standardLicenses").jsonObject
         for (required in listOf(
             "GPL-3.0",
             "GPL-3.0-or-later",
             "GPL-3.0-only",
+            "LGPL-2.1-only",
             "LGPL-2.1-or-later",
             "LGPL-3.0",
             "LGPL-3.0-or-later",
