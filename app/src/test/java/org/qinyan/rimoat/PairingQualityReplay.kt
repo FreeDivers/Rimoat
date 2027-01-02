@@ -212,8 +212,8 @@ internal class PairingQualityReplay(private val app: Application, private val sc
     }
 
     suspend fun evaluate(category: Int) {
-        val groups = mapOf(12 to 33, 27 to 24, 37 to 22, 54 to 25, 58 to 43, 60 to 22)
-        val counts = if (category == 1) mapOf(12 to 62, 27 to 50, 37 to 66, 54 to 91, 58 to 90, 60 to 64)
+        val groups = mapOf(12 to 33, 27 to 24, 37 to 23, 54 to 25, 58 to 43, 60 to 22)
+        val counts = if (category == 1) mapOf(12 to 105, 27 to 104, 37 to 92, 54 to 140, 58 to 141, 60 to 124)
             else mapOf(26 to 7, 40 to 8)
         val brands = catalog.getBrandsForCategory(category).associateBy { it.brandIdx }
         val store = ViewModelStore()
