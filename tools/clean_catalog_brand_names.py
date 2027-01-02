@@ -22,7 +22,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = ROOT / "app/src/main/assets/catalog_v1.db"
-TARGET_CATALOG_VERSION = "9"
+TARGET_CATALOG_VERSION = "10"
 
 HAN_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
 FULLWIDTH_PUNCT_MAP = str.maketrans({

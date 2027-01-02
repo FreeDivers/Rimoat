@@ -47,7 +47,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = ROOT / "app/src/main/assets/catalog_v1.db"
 
-TARGET_CATALOG_VERSION = "9"
+TARGET_CATALOG_VERSION = "10"
 UPSTREAM_FLIPPER_SLUG = "Lucaslhm/Flipper-IRDB"
 UPSTREAM_LIRC_SLUG = "lirc-remotes"
 UPSTREAM_SMARTIR_SLUG = "smartHomeHub/SmartIR"
@@ -1454,6 +1454,7 @@ class ButtonAccumulator:
         alternate: tuple[int, tuple[int, ...]] | None = None,
         proto_tag: str = "RAW",
         explicit_bkey: str | None = None,
+        drop_duplicate_bkey: bool = False,
     ) -> bool:
         raw_name = raw_name.strip()
         if not raw_name or len(raw_name) > 100:
@@ -1466,6 +1467,8 @@ class ButtonAccumulator:
             kt, cname = BUTTON_KEY_TO_CATALOG[bkey]
             sem_id = f"BK:{bkey}"
             if sem_id in self.used_semantic_ids or cname in self.used_labels:
+                if drop_duplicate_bkey:
+                    return False
                 custom_lbl = clean_custom_button_label(raw_name)
                 if not custom_lbl or custom_lbl.lower() == cname.lower() or custom_lbl in self.used_labels:
                     return False
@@ -3322,6 +3325,9 @@ IREXT_CATEGORY_TO_RIMOAT: dict[int, int] = {
 }
 
 _IREXT_GENERIC_REMOTE_NAME_RE = re.compile(r"(?i)^remote_[a-z0-9]+_\d+$")
+_IREXT_REMOTE_PREFIX_RE = re.compile(
+    r"(?i)^remote_(?:tv|stb|box|iptv|dvd|fan|pjt|projector|amp|stereo|audio|light|cam|camera|heater|vacuum|air|purifier|dyson|cleaning|robot)_+"
+)
 
 
 def _locate_irext_sqlite_db(irext_dir: Path) -> Path:
@@ -3384,6 +3390,14 @@ def _build_irext_model_name(
             and not _IREXT_GENERIC_REMOTE_NAME_RE.match(clean_rem)
             and not LEGACY_PLACEHOLDER_MODEL_RE.search(clean_rem)
         ):
+            stripped = _IREXT_REMOTE_PREFIX_RE.sub("", clean_rem).replace("_", " ").strip(" ._-+/")
+            stripped = re.sub(r"\s+", " ", stripped)
+            if len(stripped) >= 2 and not stripped.isdigit():
+                if stripped.islower():
+                    stripped = " ".join(tok.capitalize() for tok in stripped.split(" "))
+                clean_rem = stripped
+            elif re.match(r"(?i)^remote_[a-z0-9]+_", clean_rem):
+                clean_rem = f"IRext-D{rec_id}"
             name = f"{clean_rem} ({clean_proto})" if clean_proto and clean_proto.lower() not in clean_rem.lower() else clean_rem
             return name[:64]
         return (f"IRext-D{rec_id} ({clean_proto})" if clean_proto else f"IRext-D{rec_id}")[:64]
@@ -3476,7 +3490,7 @@ def load_irext_candidates(
                 if cw is not None:
                     distinct_wfs.add(cw)
                 proto_tag = "IREXT_DECODE" if src_prefix == "irext_decode" else "IREXT_COLLECT"
-                if acc.add(kl, cleaned, None, proto_tag):
+                if acc.add(kl, cleaned, None, proto_tag, drop_duplicate_bkey=True):
                     protocol_counter[proto_tag] += 1
             return acc.buttons, len(distinct_wfs)
 
@@ -3740,6 +3754,7 @@ def append_incremental_irext_remotes(
 
     existing_canon_sigs: dict[tuple[int, int], set[frozenset[tuple[str, tuple[str, str]]]]] = defaultdict(set)
     existing_maps: dict[tuple[int, int], list[tuple[dict[int, frozenset[tuple[str, str]]], dict[int, frozenset[tuple[str, str]]]]]] = defaultdict(list)
+    existing_wf_pools: dict[tuple[int, int], list[frozenset[tuple[str, str]]]] = defaultdict(list)
     max_open_seq: Counter[tuple[int, int]] = Counter()
     max_model_id: Counter[tuple[int, int]] = Counter()
 
@@ -3761,6 +3776,7 @@ def append_incremental_irext_remotes(
             continue
         rows = json.loads(zlib.decompress(blob).decode("utf-8"))
         citems: set[tuple[str, tuple[str, str]]] = set()
+        wf_only: set[tuple[str, str]] = set()
         core_acc: dict[int, set[tuple[str, str]]] = defaultdict(set)
         std_acc: dict[int, set[tuple[str, str]]] = defaultdict(set)
         for row in rows:
@@ -3774,12 +3790,15 @@ def append_incremental_irext_remotes(
                 continue
             sem = kt_to_sem.get(kt) or cat_key_by_label.get(kname) or f"CUSTOM:{kname.lower()}"
             citems.add((sem, cw))
+            wf_only.add(cw)
             if _is_standard_key(kt):
                 std_acc[kt].add(cw)
                 if _is_core_match_key(kt):
                     core_acc[kt].add(cw)
         if citems:
             existing_canon_sigs[(cid, bidx)].add(frozenset(citems))
+        if wf_only:
+            existing_wf_pools[(cid, bidx)].append(frozenset(wf_only))
         if core_acc:
             existing_maps[(cid, bidx)].append(
                 ({k: frozenset(v) for k, v in core_acc.items()}, {k: frozenset(v) for k, v in std_acc.items()})
@@ -3793,6 +3812,9 @@ def append_incremental_irext_remotes(
     inserted_by_cat: Counter[int] = Counter()
     inserted_by_kind: Counter[str] = Counter()
     inserted_keys_by_cat: Counter[int] = Counter()
+    decode_2016_before = 0
+    decode_2016_after = 0
+    decode_2016_dropped_overlap = 0
     custom_labels: Counter[str] = Counter()
     han_labels: Counter[str] = Counter()
     samples: list[dict] = []
@@ -3817,6 +3839,10 @@ def append_incremental_irext_remotes(
     )
 
     for cand in ordered:
+        is_dec_2016 = cand.source_kind == "decode" and cand.update_year == "2016"
+        if is_dec_2016:
+            decode_2016_before += 1
+        cand_wfs = frozenset(cw for _sem, cw in cand.canon_sig)
         probe_bidx = (
             cand.brand_desc.existing_idx
             if cand.brand_desc.existing_idx is not None
@@ -3830,13 +3856,26 @@ def append_incremental_irext_remotes(
             if _is_covered_by_existing_remote(cand.core_wf_map, cand.std_wf_map, existing_maps[cb_probe]):
                 stats_rejection[f"irext_{cand.source_kind}:deduped_covered_by_existing"] += 1
                 continue
+            if is_dec_2016 and cand_wfs:
+                overlapped = any(
+                    cand_wfs.issubset(ewfs) or len(cand_wfs & ewfs) * 2 >= len(cand_wfs)
+                    for ewfs in existing_wf_pools[cb_probe]
+                )
+                if overlapped:
+                    decode_2016_dropped_overlap += 1
+                    stats_rejection["irext_decode:deduped_2016_overlap_ge_50"] += 1
+                    continue
 
         bidx, is_reused = aligner.materialize(cand.brand_desc, cand.category_id)
         cb = (cand.category_id, bidx)
+        if is_dec_2016:
+            decode_2016_after += 1
 
         if not is_reused:
             used_new_brand_ids.add(bidx)
         existing_canon_sigs[cb].add(cand.canon_sig)
+        if cand_wfs:
+            existing_wf_pools[cb].append(cand_wfs)
         existing_maps[cb].append((cand.core_wf_map, cand.std_wf_map))
 
         max_open_seq[cb] += 1
@@ -3930,6 +3969,9 @@ def append_incremental_irext_remotes(
         "new_by_category_id": {str(k): inserted_by_cat[k] for k in sorted(inserted_by_cat)},
         "new_keys_by_category_id": {str(k): inserted_keys_by_cat[k] for k in sorted(inserted_keys_by_cat)},
         "new_brands_allocated": len(active_new_brands),
+        "decode_2016_before": decode_2016_before,
+        "decode_2016_after": decode_2016_after,
+        "decode_2016_dropped_overlap_ge_50": decode_2016_dropped_overlap,
         "signals_reused_refs": reused_signal_refs,
         "signals_inserted_new": len(new_signals),
         "unmapped_custom_labels_top": dict(custom_labels.most_common(25)),
