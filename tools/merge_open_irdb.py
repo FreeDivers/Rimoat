@@ -3326,8 +3326,60 @@ IREXT_CATEGORY_TO_RIMOAT: dict[int, int] = {
 
 _IREXT_GENERIC_REMOTE_NAME_RE = re.compile(r"(?i)^remote_[a-z0-9]+_\d+$")
 _IREXT_REMOTE_PREFIX_RE = re.compile(
-    r"(?i)^remote_(?:tv|stb|box|iptv|dvd|fan|pjt|projector|amp|stereo|audio|light|cam|camera|heater|vacuum|air|purifier|dyson|cleaning|robot)_+"
+    r"(?i)^remote_(?:(?:tv|stb|box|iptv|dvd|fan|pjt|projector|amp|stereo|audio|light|cam|camera|heater|vacuum|air|purifier|dyson|cleaning|robot)_+)?"
 )
+
+PLACEHOLDER_CANON_CODES: frozenset[tuple[str, str]] = frozenset({
+    ("NEC32", "000000ff"),
+    ("NEC32", "00000000"),
+    ("NEC32", "ffffffff"),
+    ("NEC32", "00ff00ff"),
+    ("NEC32", "ff00ff00"),
+    ("SAM32", "000000ff"),
+    ("SAM32", "00000000"),
+    ("SAM32", "ffffffff"),
+    ("SIRC12", "00000"),
+    ("SIRC15", "00000"),
+    ("SIRC20", "00000"),
+})
+
+
+def is_placeholder_zero_waveform(
+    freq: int,
+    pulses: list[int] | tuple[int, ...],
+    canon: tuple[str, str] | None = None,
+) -> bool:
+    """Return True if a waveform is an IRext zero-code or constant-payload placeholder."""
+    cw = canon if canon is not None else decode_canonical_waveform(freq, pulses)
+    if cw is not None and cw in PLACEHOLDER_CANON_CODES:
+        return True
+    fr = extract_first_frame_pulses(pulses)
+    if len(fr) < 12:
+        return False
+    # NEC42(addr=0, cmd=0): 13 zero bits, 13 one bits, 8 zero bits, 8 one bits (e.g. OS_103123)
+    if len(fr) == 87 and 7500 <= fr[0] <= 10500 and 3500 <= fr[1] <= 5500:
+        if all(350 <= fr[i] <= 850 for i in range(2, 87, 2)):
+            spaces = [fr[i] for i in range(3, 86, 2)]
+            if (
+                all(300 <= sp <= 900 for sp in spaces[:13])
+                and all(1200 <= sp <= 2100 for sp in spaces[13:26])
+                and all(300 <= sp <= 900 for sp in spaces[26:34])
+                and all(1200 <= sp <= 2100 for sp in spaces[34:42])
+            ):
+                return True
+    # 24-bit [0x000, 0xFFF] zero template (12 short spaces + 12 long spaces)
+    if len(fr) == 51 and fr[0] >= 2500 and fr[1] >= 2500:
+        if all(fr[i] <= 1000 for i in range(2, 51, 2)):
+            spaces = [fr[i] for i in range(3, 50, 2)]
+            if all(sp <= 1000 for sp in spaces[:12]) and all(sp >= 1200 for sp in spaces[12:24]):
+                return True
+    # Constant-payload dummy waveform (e.g. M50560/NEC/RC5 all-zero bits: OS_103427, OS_103376, OS_103344)
+    body = fr[2:] if fr[0] >= 2000 else fr
+    marks_q = [max(1, int(round(body[i] / 200.0))) for i in range(0, len(body), 2) if body[i] < 2500]
+    spaces_q = [max(1, int(round(body[i] / 200.0))) for i in range(1, len(body), 2) if body[i] < 2500]
+    if len(marks_q) >= 8 and len(spaces_q) >= 8 and len(set(marks_q)) <= 1 and len(set(spaces_q)) <= 1:
+        return True
+    return False
 
 
 def _locate_irext_sqlite_db(irext_dir: Path) -> Path:
@@ -3471,6 +3523,7 @@ def load_irext_candidates(
         ) -> tuple[list[ParsedButtonWaveform], int]:
             acc = ButtonAccumulator()
             distinct_wfs: set[tuple[str, str]] = set()
+            wf_counts: Counter[tuple[str, str]] = Counter()
             for kname, kvalue, kproto in key_rows:
                 kl = (kname or "").strip()
                 if not kl or kl.lower() == "null":
@@ -3487,12 +3540,16 @@ def load_irext_candidates(
                     stats_rejection[f"{src_prefix}:pulse_validation_failed"] += 1
                     continue
                 cw = decode_canonical_waveform(cleaned[0], cleaned[1])
-                if cw is not None:
-                    distinct_wfs.add(cw)
+                if is_placeholder_zero_waveform(cleaned[0], cleaned[1], cw):
+                    stats_rejection[f"{src_prefix}:placeholder_zero_code"] += 1
+                    continue
                 proto_tag = "IREXT_DECODE" if src_prefix == "irext_decode" else "IREXT_COLLECT"
                 if acc.add(kl, cleaned, None, proto_tag, drop_duplicate_bkey=True):
                     protocol_counter[proto_tag] += 1
-            return acc.buttons, len(distinct_wfs)
+                    if cw is not None:
+                        distinct_wfs.add(cw)
+                        wf_counts[cw] += 1
+            return acc.buttons, len(distinct_wfs), (max(wf_counts.values()) if wf_counts else 0)
 
         def to_candidate(
             kind: str,
@@ -3546,9 +3603,12 @@ def load_irext_candidates(
                 stats_rejection[f"{src_prefix}:invalid_model_name"] += 1
                 return None
 
-            buttons, distinct_wf_cnt = build_buttons_from_rows(key_rows, proto, src_prefix)
+            buttons, distinct_wf_cnt, max_same_wf = build_buttons_from_rows(key_rows, proto, src_prefix)
             if distinct_wf_cnt < 2:
                 stats_rejection[f"{src_prefix}:single_waveform_repeated"] += 1
+                return None
+            if max_same_wf >= 3 or (buttons and distinct_wf_cnt * 10 < len(buttons) * 7):
+                stats_rejection[f"{src_prefix}:excessive_duplicate_waveforms"] += 1
                 return None
             lq_reason = is_low_quality_open_remote(
                 rimoat_cid,
@@ -4152,6 +4212,8 @@ def _build_candidate_wf_maps(
     core_acc: dict[int, set[tuple[str, str]]] = defaultdict(set)
     std_acc: dict[int, set[tuple[str, str]]] = defaultdict(set)
     for item in keys:
+        if is_placeholder_zero_waveform(item.primary_freq, item.primary_pulses, item.primary_canon):
+            continue
         cs = item.canon_set
         if not cs:
             continue
@@ -4502,11 +4564,30 @@ def backfill_existing_remotes(
         }
         existing_labels = {str(r[1] or "") for r in orig_rows}
         existing_slots = {str(r[3]) for r in orig_rows if len(r) >= 4 and r[3] is not None}
+        existing_sids = {str(r[2]) for r in orig_rows if len(r) >= 3 and r[2]}
+        existing_sids.update(str(r[4]) for r in orig_rows if len(r) >= 5 and r[4])
+        existing_wfs: set[tuple[str, str]] = set()
+        for r in orig_rows:
+            if len(r) >= 3 and r[2] and str(r[2]) in sig_canon:
+                cw = sig_canon[str(r[2])]
+                if cw is not None:
+                    existing_wfs.add(cw)
+            if len(r) >= 5 and r[4] and str(r[4]) in sig_canon:
+                cw = sig_canon[str(r[4])]
+                if cw is not None:
+                    existing_wfs.add(cw)
 
         added_rows: list[list[object]] = []
         chosen_wf_by_kt: dict[int, frozenset[tuple[str, str]]] = {}
         next_bf_slot = 0
         for _shared_cnt, cand, _protos in valid_cands:
+            # Exclude any waveform shared by >=2 distinct key_types inside this candidate (suspected filler).
+            cw_to_kts: dict[tuple[str, str], set[int]] = defaultdict(set)
+            for c_item in cand.keys:
+                for cw in c_item.canon_set:
+                    cw_to_kts[cw].add(c_item.key_type)
+            filler_wfs = {cw for cw, kts in cw_to_kts.items() if len(kts) >= 2}
+
             for item in cand.keys:
                 if not _is_standard_key(item.key_type):
                     continue
@@ -4518,22 +4599,37 @@ def backfill_existing_remotes(
                     continue
                 if OPEN_JUNK_KEY_RE.search(item.key_name):
                     continue
-                while f"bf_{next_bf_slot}" in existing_slots:
-                    next_bf_slot += 1
-                slot = f"bf_{next_bf_slot}"
-                next_bf_slot += 1
+                if is_placeholder_zero_waveform(item.primary_freq, item.primary_pulses, item.primary_canon):
+                    continue
+                if item.alt_freq is not None and item.alt_pulses is not None and is_placeholder_zero_waveform(item.alt_freq, item.alt_pulses, item.alt_canon):
+                    continue
+                cset = item.canon_set
+                if not cset or (cset & filler_wfs) or (cset & existing_wfs):
+                    continue
                 psid = resolve_or_stage_signal(item.primary_freq, item.primary_pulses, item.primary_sid)
+                if psid in existing_sids:
+                    continue
                 asid = (
                     resolve_or_stage_signal(item.alt_freq, item.alt_pulses, item.alt_sid)
                     if (item.alt_freq is not None and item.alt_pulses is not None)
                     else None
                 )
+                if asid is not None and asid in existing_sids:
+                    continue
+                while f"bf_{next_bf_slot}" in existing_slots:
+                    next_bf_slot += 1
+                slot = f"bf_{next_bf_slot}"
+                next_bf_slot += 1
                 added_rows.append([item.key_type, item.key_name, psid, slot, asid])
                 existing_kts.add(item.key_type)
                 existing_sems.add(item.semantic_id)
                 existing_labels.add(item.key_name)
                 existing_slots.add(slot)
-                chosen_wf_by_kt[item.key_type] = item.canon_set
+                existing_sids.add(psid)
+                if asid is not None:
+                    existing_sids.add(asid)
+                existing_wfs.update(cset)
+                chosen_wf_by_kt[item.key_type] = cset
                 added_by_source[cand.source_name] += 1
 
         if added_rows:
@@ -5709,6 +5805,9 @@ def run_backfill_command(
                 dry_run=False,
             )
 
+            existing_open_ids_before = {
+                r[0] for r in conn.execute("SELECT remote_id FROM remotes WHERE remote_id LIKE 'R_spec_%_open_%'")
+            }
             if irext_cands:
                 irext_insert_report = append_incremental_irext_remotes(
                     conn, aligner, irext_cands, stats_rejection
@@ -5742,6 +5841,54 @@ def run_backfill_command(
             if legacy1_cnt_after != legacy1_cnt_before or legacy1_sha_after != legacy1_sha_before:
                 raise RuntimeError("key_sets(legacy=1) changed unexpectedly during combined backfill")
 
+            # Hard placeholder & duplicate-signal integrity assertions on the final work DB.
+            sig_zero_map: dict[str, bool] = {}
+            for sid, freq, blob in conn.execute("SELECT signal_id, frequency, pulses FROM signals"):
+                ps = [int(x) for x in zlib.decompress(blob).decode("utf-8").split(",") if x]
+                sig_zero_map[sid] = is_placeholder_zero_waveform(int(freq), ps)
+
+            bf_zero_code_count = 0
+            bf_remotes_with_dup_signals = 0
+            for _rid, blob in conn.execute(
+                "SELECT remote_id, data FROM key_sets WHERE legacy = 0 AND remote_id NOT LIKE 'R_spec_%_open_%'"
+            ):
+                rows = json.loads(zlib.decompress(blob).decode("utf-8"))
+                bf_sids = [str(r[2]) for r in rows if len(r) >= 4 and str(r[3] or "").startswith("bf_") and r[2]]
+                if not bf_sids:
+                    continue
+                if len(bf_sids) != len(set(bf_sids)):
+                    bf_remotes_with_dup_signals += 1
+                orig_sids = {str(r[2]) for r in rows if len(r) >= 4 and not str(r[3] or "").startswith("bf_") and r[2]}
+                if any(s in orig_sids for s in bf_sids):
+                    bf_remotes_with_dup_signals += 1
+                bf_zero_code_count += sum(1 for s in bf_sids if sig_zero_map.get(s, False))
+
+            new_irext_zero_code_count = 0
+            new_irext_ge3_same_signal = 0
+            all_open_ge3_same_signal = 0
+            for rid, blob in conn.execute(
+                "SELECT remote_id, data FROM key_sets WHERE legacy = 0 AND remote_id LIKE 'R_spec_%_open_%'"
+            ):
+                rows = json.loads(zlib.decompress(blob).decode("utf-8"))
+                sids = [str(r[2]) for r in rows if len(r) >= 3 and r[2]]
+                sc = Counter(sids)
+                if sc and sc.most_common(1)[0][1] >= 3:
+                    all_open_ge3_same_signal += 1
+                    if rid not in existing_open_ids_before:
+                        new_irext_ge3_same_signal += 1
+                if rid not in existing_open_ids_before:
+                    new_irext_zero_code_count += sum(1 for s in sids if sig_zero_map.get(s, False))
+
+            quality_assertions = {
+                "bf_zero_code_count": bf_zero_code_count,
+                "bf_remotes_with_dup_signals": bf_remotes_with_dup_signals,
+                "new_irext_zero_code_count": new_irext_zero_code_count,
+                "new_irext_remotes_with_ge3_same_signal": new_irext_ge3_same_signal,
+                "all_open_remotes_with_ge3_same_signal": all_open_ge3_same_signal,
+            }
+            if bf_zero_code_count != 0 or bf_remotes_with_dup_signals != 0 or new_irext_zero_code_count != 0 or new_irext_ge3_same_signal != 0:
+                raise RuntimeError(f"Placeholder/duplicate quality assertion failed: {quality_assertions}")
+
             conn.execute("VACUUM")
         finally:
             conn.close()
@@ -5774,6 +5921,7 @@ def run_backfill_command(
             "within_budget": size_after <= MAX_DB_SIZE_BYTES,
         },
         "backfill": bf_report,
+        "quality_assertions": quality_assertions,
         **(
             {
                 "irext": {
