@@ -773,6 +773,8 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "prog_minus": "CHANNEL_DOWN",
     "pg_down": "CHANNEL_DOWN",
     "page_down": "CHANNEL_DOWN",
+    "page_plus": "CHANNEL_UP",
+    "page_minus": "CHANNEL_DOWN",
     "up": "UP",
     "nav_up": "UP",
     "dir_up": "UP",
@@ -937,6 +939,7 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "heat_minus": "TEMPERATURE_DOWN",
     "fan_speed": "FAN_SPEED",
     "fanspeed": "FAN_SPEED",
+    "fanspeed_plus": "FAN_SPEED",
     "speed": "FAN_SPEED",
     "speed_up": "FAN_SPEED",
     "speed_cycle": "FAN_SPEED",
@@ -944,6 +947,7 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "fan": "FAN_SPEED",
     "fan_plus": "FAN_SPEED",
     "airflow": "AIRFLOW",
+    "fanspeed_minus": "AIRFLOW",
     "speed_down": "AIRFLOW",
     "speed_dn": "AIRFLOW",
     "fan_minus": "AIRFLOW",
@@ -957,6 +961,7 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "oscillate": "OSCILLATION",
     "oscillation": "OSCILLATION",
     "osc": "OSCILLATION",
+    "shake": "OSCILLATION",
     "rotate": "OSCILLATION",
     "rotation": "OSCILLATION",
     "wind_type": "WIND_TYPE",
@@ -965,6 +970,7 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "natural": "WIND_TYPE",
     "breeze": "WIND_TYPE",
     "wind_direction": "WIND_DIRECTION",
+    "wind_dir": "WIND_DIRECTION",
     "direction": "WIND_DIRECTION",
     "reverse_direction": "WIND_DIRECTION",
     "timer": "TIMER",
@@ -992,6 +998,14 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "turboclean": "TURBO",
     "eco": "ECO",
     "ecomode": "ECO",
+    "ene_save": "ECO",
+    "energy_save": "ECO",
+    "keep_warm": "KEEP_WARM",
+    "mid_temp": "KEEP_WARM",
+    "medium_temperature_insulation": "KEEP_WARM",
+    "bath_timer": "BATH_TIMER",
+    "reservation": "BATH_TIMER",
+    "reserve": "BATH_TIMER",
     "ion": "ION",
     "ionizer": "ION",
     "anion": "ION",
@@ -1008,6 +1022,7 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "spotclean": "CLEAN",
     "auto": "AUTO",
     "auto_mode": "AUTO",
+    "automatic": "AUTO",
     "fan_auto": "AUTO",
     "auto_clean": "AUTO",
     "lock": "LOCK",
@@ -1038,6 +1053,7 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "settings": "SETTINGS",
     "setup": "SETTINGS",
     "config": "SETTINGS",
+    "set": "SETTINGS",
     "favorite": "FAVORITE",
     "favorites": "FAVORITE",
     "bookmarks": "FAVORITE",
@@ -2923,6 +2939,8 @@ class BrandAligner:
             self.remote_counts[bidx] = cnt
 
         self.norm_en_to_candidates: dict[str, list[int]] = defaultdict(list)
+        self.norm_cn_to_candidates: dict[str, list[int]] = defaultdict(list)
+        self.norm_tw_to_candidates: dict[str, list[int]] = defaultdict(list)
         max_bidx = 0
         max_gid = 1103806850000
 
@@ -2944,6 +2962,12 @@ class BrandAligner:
                     and_norm = norm_alnum(nen.replace("&", " and "))
                     if and_norm and bidx not in self.norm_en_to_candidates[and_norm]:
                         self.norm_en_to_candidates[and_norm].append(bidx)
+                cn_key = (ncn or "").strip().lower()
+                if cn_key and cn_key not in {"其它", "其他", "未知", "通用", "万能"}:
+                    self.norm_cn_to_candidates[cn_key].append(bidx)
+                tw_key = (ntw or "").strip().lower()
+                if tw_key and tw_key not in {"其它", "其他", "未知", "通用", "萬能"}:
+                    self.norm_tw_to_candidates[tw_key].append(bidx)
 
         self.initial_max_brand_idx = max_bidx
         self.next_brand_idx = max_bidx + 1
@@ -3028,6 +3052,47 @@ class BrandAligner:
             py = re.sub(r"\s+", " ", py) or nb
 
         return BrandDescriptor(None, f"new:{nb}", ncn, nen, ntw, py)
+
+    def identify_multilingual(
+        self,
+        raw_cn: str,
+        raw_en: str,
+        raw_tw: str,
+        stem: str = "",
+    ) -> BrandDescriptor | None:
+        """Align brand by CN/TW/EN names against existing Rimoat brands without trusting foreign IDs."""
+        cn_clean = (raw_cn or "").strip()
+        tw_clean = (raw_tw or "").strip()
+        en_clean = (raw_en or "").strip()
+        if cn_clean.lower() in {"其它", "其他", "未知", "通用", "万能", "测试"}:
+            cn_clean = ""
+        if tw_clean.lower() in {"其它", "其他", "未知", "通用", "萬能", "測試"}:
+            tw_clean = ""
+        if norm_alnum(en_clean) in UNKNOWN_BRAND_TOKENS:
+            en_clean = ""
+        if not (cn_clean or tw_clean or en_clean):
+            return None
+
+        if cn_clean and cn_clean.lower() in self.norm_cn_to_candidates:
+            bidx = self._pick_best_existing(self.norm_cn_to_candidates[cn_clean.lower()], en_clean or cn_clean)
+            _, ncn, nen, ntw, py, _ = self.existing_brands[bidx]
+            return BrandDescriptor(bidx, f"existing:{bidx}", ncn, nen, ntw, py)
+        if tw_clean and tw_clean.lower() in self.norm_tw_to_candidates:
+            bidx = self._pick_best_existing(self.norm_tw_to_candidates[tw_clean.lower()], en_clean or tw_clean)
+            _, ncn, nen, ntw, py, _ = self.existing_brands[bidx]
+            return BrandDescriptor(bidx, f"existing:{bidx}", ncn, nen, ntw, py)
+        if en_clean:
+            desc = self.identify("IRext", en_clean, stem)
+            if desc is not None:
+                if desc.existing_idx is None:
+                    # Prefer valid CN/TW display names only when name_en itself is clean ASCII.
+                    if HAN_RE.search(desc.name_en) or "\u00b7" in desc.name_en or not desc.name_en.strip():
+                        return None
+                    ncn = cn_clean or desc.name_cn
+                    ntw = tw_clean or cn_clean or desc.name_tw
+                    return BrandDescriptor(None, desc.norm_key, ncn, desc.name_en, ntw, desc.pinyin)
+                return desc
+        return None
 
     def materialize(self, desc: BrandDescriptor, category_id: int) -> tuple[int, bool]:
         if desc.existing_idx is not None:
@@ -3232,6 +3297,645 @@ def verify_irext_clone(repo_dir: Path) -> str:
     if hit:
         raise RuntimeError(f"Forbidden license restriction {hit} in irext/database LICENSE")
     return _git_head_sha(repo_dir)
+
+
+IREXT_EXTRA_FORBIDDEN_RE = re.compile(
+    r"(?i)(?:probonopd|ysard|\bagpl\b|gpl[\s_-]*2\.0[\s_-]*only|mi_remote_database)"
+)
+
+IREXT_CATEGORY_TO_RIMOAT: dict[int, int] = {
+    2: 1,   # TV
+    3: 5,   # STB
+    4: 11,  # OTT Box
+    5: 10,  # IPTV
+    6: 6,   # DVD
+    7: 3,   # Fan
+    8: 4,   # Projector
+    9: 9,   # Amplifier / Stereo
+    10: 8,  # Light
+    11: 5,  # STB (TW)
+    12: 14, # Robot Vacuum
+    13: 12, # Air Purifier
+    14: 3,  # Dyson (DP/HP/TP refined to 12)
+    15: 7,  # Camera
+    16: 13, # Water Heater
+}
+
+_IREXT_GENERIC_REMOTE_NAME_RE = re.compile(r"(?i)^remote_[a-z0-9]+_\d+$")
+
+
+def _locate_irext_sqlite_db(irext_dir: Path) -> Path:
+    db_dir = irext_dir / "db"
+    if not db_dir.is_dir():
+        raise FileNotFoundError(f"Missing db/ directory in irext clone: {irext_dir}")
+    matches = sorted(db_dir.glob("irext_db_*_sqlite3.db"))
+    if not matches:
+        raise FileNotFoundError(f"No irext_db_*_sqlite3.db found in {db_dir}")
+    return matches[-1]
+
+
+def infer_irext_carrier_hz(protocol: str, pulses: tuple[int, ...]) -> int:
+    """Infer physical IR carrier frequency from IRext protocol hint or first-frame timing."""
+    p = (protocol or "").strip().lower()
+    if any(tok in p for tok in ("rc-5", "rc5", "rc-6", "rc6", "saa3010")):
+        return 36_000
+    if "56k" in p or "rca" in p:
+        return 56_000
+    if "31.36k" in p:
+        return 31_360
+    if any(tok in p for tok in ("panasonic", "lc7464", "kaseikyo")):
+        return 37_000
+    if any(tok in p for tok in ("sony", "sirc", "pioneer")):
+        return 40_000
+    fr = extract_first_frame_pulses(pulses)
+    if len(fr) in (25, 31, 41) and 2050 <= fr[0] <= 2750 and 350 <= fr[1] <= 850:
+        return 40_000
+    if len(fr) == 99 and 3200 <= fr[0] <= 3700 and 1550 <= fr[1] <= 1900:
+        return 37_000
+    if 16 <= len(fr) <= 32 and all(650 <= x <= 2050 for x in fr[:8]):
+        return 36_000
+    return 38_000
+
+
+def _clean_irext_ascii_token(raw: str) -> str:
+    txt = re.sub(r"[^A-Za-z0-9\-_/. +]+", " ", (raw or "").strip())
+    txt = re.sub(r"\s+", " ", txt).strip(" ._-+/")
+    return txt
+
+
+def _build_irext_model_name(
+    kind: str,
+    rec_id: int,
+    raw_remote: str,
+    protocol: str,
+    *,
+    is_dyson: bool = False,
+    dyson_model: str = "",
+) -> str:
+    if is_dyson:
+        dm = _clean_irext_ascii_token(dyson_model)
+        if len(dm) >= 2 and not HAN_RE.search(dm) and not LEGACY_PLACEHOLDER_MODEL_RE.search(dm):
+            return dm[:64]
+    clean_proto = _clean_irext_ascii_token(protocol)
+    if kind == "decode":
+        clean_rem = _clean_irext_ascii_token(raw_remote)
+        if (
+            len(clean_rem) >= 2
+            and not _IREXT_GENERIC_REMOTE_NAME_RE.match(clean_rem)
+            and not LEGACY_PLACEHOLDER_MODEL_RE.search(clean_rem)
+        ):
+            name = f"{clean_rem} ({clean_proto})" if clean_proto and clean_proto.lower() not in clean_rem.lower() else clean_rem
+            return name[:64]
+        return (f"IRext-D{rec_id} ({clean_proto})" if clean_proto else f"IRext-D{rec_id}")[:64]
+    return (f"IRext-C{rec_id} ({clean_proto})" if clean_proto else f"IRext-C{rec_id}")[:64]
+
+
+def _parse_irext_pulse_csv(raw_csv: str | None) -> list[int] | None:
+    if not raw_csv or not raw_csv.strip():
+        return None
+    out: list[int] = []
+    for tok in raw_csv.split(","):
+        t = tok.strip()
+        if not t:
+            continue
+        try:
+            v = abs(int(t))
+        except ValueError:
+            return None
+        if v > 0:
+            out.append(v)
+    return out if out else None
+
+
+@dataclass
+class IrextCandidate:
+    source_kind: str  # "decode" | "collect"
+    source_priority: int
+    rel_path: str
+    update_year: str
+    category_id: int
+    brand_desc: BrandDescriptor
+    model_name: str
+    buttons: list[ParsedButtonWaveform]
+    canon_sig: frozenset[tuple[str, tuple[str, str]]]
+    core_wf_map: dict[int, frozenset[tuple[str, str]]]
+    std_wf_map: dict[int, frozenset[tuple[str, str]]]
+
+
+def load_irext_candidates(
+    irext_dir: Path,
+    aligner: BrandAligner,
+    stats_rejection: Counter[str],
+    stats_scanned: Counter[str],
+    protocol_counter: Counter[str],
+) -> tuple[str, list[IrextCandidate], dict]:
+    """Read irext/database SQLite read-only, audit safety, and return clean active candidates."""
+    db_path = _locate_irext_sqlite_db(irext_dir)
+    audit_hits = 0
+    with contextlib.closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as iconn:
+        for tbl, cols in (
+            ("brand", ("name", "name_en", "contributor")),
+            ("remote_index", ("brand_name", "remote", "remote_map", "contributor", "protocol")),
+            ("collect_remote", ("name", "brand_name", "remote", "remote_map", "contributor", "protocol")),
+            ("ir_protocol", ("name", "analyzed_name", "contributor")),
+        ):
+            for row in iconn.execute(f"SELECT {', '.join(cols)} FROM {tbl}"):
+                probe = " ".join(str(x or "") for x in row)
+                if IREXT_EXTRA_FORBIDDEN_RE.search(probe) or _has_forbidden_content(probe):
+                    audit_hits += 1
+        if audit_hits > 0:
+            raise RuntimeError(f"Forbidden license/source marker detected in irext DB: {audit_hits} rows")
+
+        brand_rows: dict[int, tuple[str, str, str]] = {}
+        for bid, bcn, ben, btw in iconn.execute("SELECT id, name, name_en, name_tw FROM brand"):
+            brand_rows[int(bid)] = (str(bcn or "").strip(), str(ben or "").strip(), str(btw or "").strip())
+
+        def build_buttons_from_rows(
+            key_rows: list[tuple[str, str, str]],
+            fallback_proto: str,
+            src_prefix: str,
+        ) -> tuple[list[ParsedButtonWaveform], int]:
+            acc = ButtonAccumulator()
+            distinct_wfs: set[tuple[str, str]] = set()
+            for kname, kvalue, kproto in key_rows:
+                kl = (kname or "").strip()
+                if not kl or kl.lower() == "null":
+                    stats_rejection[f"{src_prefix}:null_or_empty_key"] += 1
+                    continue
+                raw_pulses = _parse_irext_pulse_csv(kvalue)
+                if raw_pulses is None or len(raw_pulses) < MIN_PULSES:
+                    stats_rejection[f"{src_prefix}:invalid_or_short_pulses"] += 1
+                    continue
+                freq = infer_irext_carrier_hz(kproto or fallback_proto, tuple(raw_pulses))
+                try:
+                    cleaned = _validate_and_clean_pulses(freq, raw_pulses)
+                except ValueError:
+                    stats_rejection[f"{src_prefix}:pulse_validation_failed"] += 1
+                    continue
+                cw = decode_canonical_waveform(cleaned[0], cleaned[1])
+                if cw is not None:
+                    distinct_wfs.add(cw)
+                proto_tag = "IREXT_DECODE" if src_prefix == "irext_decode" else "IREXT_COLLECT"
+                if acc.add(kl, cleaned, None, proto_tag):
+                    protocol_counter[proto_tag] += 1
+            return acc.buttons, len(distinct_wfs)
+
+        def to_candidate(
+            kind: str,
+            prio: int,
+            rec_id: int,
+            update_time: str,
+            irext_cid: int,
+            brand_id: int | None,
+            fallback_brand_name: str,
+            raw_remote: str,
+            proto: str,
+            key_rows: list[tuple[str, str, str]],
+        ) -> IrextCandidate | None:
+            src_prefix = "irext_decode" if kind == "decode" else "irext_collect"
+            if irext_cid == 1:
+                stats_rejection[f"{src_prefix}:skipped_ac_category"] += 1
+                return None
+            rimoat_cid = IREXT_CATEGORY_TO_RIMOAT.get(irext_cid)
+            if rimoat_cid is None:
+                stats_rejection[f"{src_prefix}:unmapped_category"] += 1
+                return None
+
+            is_dyson = irext_cid == 14
+            dyson_model = fallback_brand_name if is_dyson else ""
+            if is_dyson:
+                brand_desc = aligner.identify_multilingual("戴森", "Dyson", "戴森", dyson_model)
+                if re.match(r"(?i)^(?:DP|HP|TP)", dyson_model.strip()):
+                    rimoat_cid = 12  # Air Purifier
+                else:
+                    rimoat_cid = 3   # Fan
+            else:
+                bcn, ben, btw = brand_rows.get(brand_id, ("", "", "")) if brand_id is not None else ("", "", "")
+                if not bcn and fallback_brand_name:
+                    if HAN_RE.search(fallback_brand_name):
+                        bcn = fallback_brand_name
+                    else:
+                        ben = ben or fallback_brand_name
+                if not (bcn or ben or btw):
+                    stats_rejection[f"{src_prefix}:null_or_missing_brand"] += 1
+                    return None
+                brand_desc = aligner.identify_multilingual(bcn, ben, btw, raw_remote)
+
+            if brand_desc is None:
+                stats_rejection[f"{src_prefix}:unaligned_or_generic_brand"] += 1
+                return None
+
+            model_name = _build_irext_model_name(
+                kind, rec_id, raw_remote, proto, is_dyson=is_dyson, dyson_model=dyson_model
+            )
+            if HAN_RE.search(model_name) or "\u00b7" in model_name or LEGACY_PLACEHOLDER_MODEL_RE.search(model_name):
+                stats_rejection[f"{src_prefix}:invalid_model_name"] += 1
+                return None
+
+            buttons, distinct_wf_cnt = build_buttons_from_rows(key_rows, proto, src_prefix)
+            if distinct_wf_cnt < 2:
+                stats_rejection[f"{src_prefix}:single_waveform_repeated"] += 1
+                return None
+            lq_reason = is_low_quality_open_remote(
+                rimoat_cid,
+                brand_desc.name_en,
+                model_name,
+                [(b.key_type, b.key_name) for b in buttons],
+            )
+            if lq_reason is not None:
+                stats_rejection[f"{src_prefix}:{lq_reason}"] += 1
+                return None
+
+            entries: list[_BackfillKeyEntry] = []
+            canon_items: set[tuple[str, tuple[str, str]]] = set()
+            kt_to_sem = _canonical_kt_semantic_map()
+            for b in buttons:
+                cw = decode_canonical_waveform(b.primary_freq, b.primary_pulses)
+                if cw is not None:
+                    canon_items.add((b.semantic_id, cw))
+                entries.append(
+                    _BackfillKeyEntry(
+                        key_type=b.key_type,
+                        key_name=b.key_name,
+                        semantic_id=kt_to_sem.get(b.key_type) or b.semantic_id,
+                        primary_freq=b.primary_freq,
+                        primary_pulses=b.primary_pulses,
+                        primary_sid=None,
+                        primary_canon=cw,
+                    )
+                )
+            core_map, std_map = _build_candidate_wf_maps(entries)
+            year = (update_time or "")[:4] if update_time else "unknown"
+            return IrextCandidate(
+                source_kind=kind,
+                source_priority=prio,
+                rel_path=f"irext:{kind}:{rec_id}",
+                update_year=year,
+                category_id=rimoat_cid,
+                brand_desc=brand_desc,
+                model_name=model_name,
+                buttons=buttons,
+                canon_sig=frozenset(canon_items),
+                core_wf_map=core_map,
+                std_wf_map=std_map,
+            )
+
+        candidates: list[IrextCandidate] = []
+        scanned_decode = 0
+        scanned_collect = 0
+        year_counts: Counter[str] = Counter()
+
+        # 1. decode_remote joined with remote_index (status >= 1)
+        dec_by_ri: dict[int, list[tuple[str, str, str]]] = defaultdict(list)
+        for ri_id, kname, kvalue in iconn.execute(
+            """
+            SELECT dr.remote_index_id, dr.key_name, dr.key_value
+            FROM decode_remote dr
+            JOIN remote_index ri ON ri.id = dr.remote_index_id
+            WHERE ri.status >= 1 AND ri.category_id != 1
+            ORDER BY dr.remote_index_id, dr.key_number, dr.id
+            """
+        ):
+            dec_by_ri[int(ri_id)].append((str(kname or ""), str(kvalue or ""), ""))
+
+        for ri_id, irext_cid, brand_id, bname, rname, proto, status, utime in iconn.execute(
+            """
+            SELECT id, category_id, brand_id, brand_name, remote, protocol, status, update_time
+            FROM remote_index
+            ORDER BY id
+            """
+        ):
+            ri_id = int(ri_id)
+            if int(status or 0) < 1:
+                stats_rejection["irext_decode:inactive_status"] += 1
+                continue
+            krows = dec_by_ri.get(ri_id)
+            if not krows:
+                if int(irext_cid or 0) == 1:
+                    stats_rejection["irext_decode:skipped_ac_category"] += 1
+                continue
+            scanned_decode += 1
+            stats_scanned["irext_decode"] += 1
+            cand = to_candidate(
+                "decode",
+                7,
+                ri_id,
+                str(utime or ""),
+                int(irext_cid or 0),
+                int(brand_id) if brand_id is not None else None,
+                str(bname or "").strip(),
+                str(rname or "").strip(),
+                str(proto or "").strip(),
+                krows,
+            )
+            if cand is not None:
+                candidates.append(cand)
+                year_counts[f"decode:{cand.update_year}"] += 1
+
+        # 2. collect_key joined with collect_remote (cr.status >= 1 AND ck.status >= 1)
+        ck_by_cr: dict[int, list[tuple[str, str, str]]] = defaultdict(list)
+        for cr_id, kname, kvalue, kproto in iconn.execute(
+            """
+            SELECT ck.collect_remote_id, ck.key_name, ck.key_value, ck.protocol
+            FROM collect_key ck
+            JOIN collect_remote cr ON cr.id = ck.collect_remote_id
+            WHERE cr.status >= 1 AND ck.status >= 1 AND cr.category_id != 1
+            ORDER BY ck.collect_remote_id, ck.key_id, ck.id
+            """
+        ):
+            ck_by_cr[int(cr_id)].append((str(kname or ""), str(kvalue or ""), str(kproto or "")))
+
+        for cr_id, irext_cid, brand_id, bname, cname, proto, status, utime in iconn.execute(
+            """
+            SELECT id, category_id, brand_id, brand_name, name, protocol, status, update_time
+            FROM collect_remote
+            ORDER BY id
+            """
+        ):
+            cr_id = int(cr_id)
+            if int(status or 0) < 1:
+                stats_rejection["irext_collect:inactive_status"] += 1
+                continue
+            krows = ck_by_cr.get(cr_id)
+            if not krows:
+                if int(irext_cid or 0) == 1:
+                    stats_rejection["irext_collect:skipped_ac_category"] += 1
+                continue
+            scanned_collect += 1
+            stats_scanned["irext_collect"] += 1
+            cand = to_candidate(
+                "collect",
+                8,
+                cr_id,
+                str(utime or ""),
+                int(irext_cid or 0),
+                int(brand_id) if brand_id is not None else None,
+                str(bname or "").strip(),
+                str(cname or "").strip(),
+                str(proto or "").strip(),
+                krows,
+            )
+            if cand is not None:
+                candidates.append(cand)
+                year_counts[f"collect:{cand.update_year}"] += 1
+
+    meta = {
+        "sqlite_db": db_path.name,
+        "forbidden_audit_hits": audit_hits,
+        "scanned_decode_remotes": scanned_decode,
+        "scanned_collect_remotes": scanned_collect,
+        "valid_candidates": len(candidates),
+        "valid_by_year": dict(sorted(year_counts.items())),
+    }
+    return str(db_path.name), candidates, meta
+
+
+def _is_covered_by_existing_remote(
+    cand_core: dict[int, frozenset[tuple[str, str]]],
+    cand_std: dict[int, frozenset[tuple[str, str]]],
+    existing_list: list[tuple[dict[int, frozenset[tuple[str, str]]], dict[int, frozenset[tuple[str, str]]]]],
+) -> bool:
+    """Return True if an existing remote matches >=2 core keys with 0 conflicts and covers >=80% with 0 new std keys."""
+    if not cand_std or len(cand_core) < 2:
+        return False
+    cand_std_keys = set(cand_std)
+    for e_core, e_std in existing_list:
+        status, shared_cnt, _protos = _match_candidate_against_target(e_core, e_std, cand_core, cand_std)
+        if status != "match" or shared_cnt < 2:
+            continue
+        new_keys = cand_std_keys - set(e_std)
+        if not new_keys and shared_cnt * 5 >= len(cand_core) * 4:
+            return True
+    return False
+
+
+def append_incremental_irext_remotes(
+    conn: sqlite3.Connection,
+    aligner: BrandAligner,
+    irext_candidates: list[IrextCandidate],
+    stats_rejection: Counter[str],
+    *,
+    signal_lookup: dict[tuple[int, str], str] | None = None,
+) -> dict:
+    """Append strictly non-redundant incremental IRext remotes as R_spec_{code}_{bidx}_open_{seq}."""
+    kt_to_sem = _canonical_kt_semantic_map()
+    cat_key_by_label: dict[str, str] = {v[1]: f"BK:{k}" for k, v in BUTTON_KEY_TO_CATALOG.items()}
+    categories_map: dict[int, tuple[str, str, str]] = {
+        int(r[0]): (str(r[1]), str(r[2]), str(r[3]))
+        for r in conn.execute("SELECT id, name_cn, name_en, code FROM categories ORDER BY id")
+    }
+
+    local_sig_lookup: dict[tuple[int, str], str] = signal_lookup if signal_lookup is not None else {}
+    sig_canon: dict[str, tuple[str, str] | None] = {}
+    next_os_seq = 1
+    for sid, freq, blob in conn.execute("SELECT signal_id, frequency, pulses FROM signals"):
+        if sid.startswith("OS_"):
+            tail = sid[3:]
+            if tail.isdigit():
+                next_os_seq = max(next_os_seq, int(tail) + 1)
+        csv_text = zlib.decompress(blob).decode("utf-8")
+        pulses = tuple(abs(int(tok.strip())) for tok in csv_text.split(",") if tok.strip() and int(tok.strip()) != 0)
+        local_sig_lookup.setdefault((int(freq), ",".join(map(str, pulses))), sid)
+        sig_canon[sid] = decode_canonical_waveform(int(freq), pulses)
+
+    existing_canon_sigs: dict[tuple[int, int], set[frozenset[tuple[str, tuple[str, str]]]]] = defaultdict(set)
+    existing_maps: dict[tuple[int, int], list[tuple[dict[int, frozenset[tuple[str, str]]], dict[int, frozenset[tuple[str, str]]]]]] = defaultdict(list)
+    max_open_seq: Counter[tuple[int, int]] = Counter()
+    max_model_id: Counter[tuple[int, int]] = Counter()
+
+    for rid, cid, bidx, mid, blob in conn.execute(
+        """
+        SELECT r.remote_id, r.category_id, r.brand_idx, r.model_id, k.data
+        FROM remotes r
+        JOIN key_sets k ON k.remote_id = r.remote_id AND k.legacy = 0
+        """
+    ):
+        cid = int(cid)
+        bidx = int(bidx)
+        max_model_id[(cid, bidx)] = max(max_model_id[(cid, bidx)], int(mid or 0))
+        if rid.startswith("R_spec_") and "_open_" in rid:
+            tail = rid.rsplit("_", 1)[-1]
+            if tail.isdigit():
+                max_open_seq[(cid, bidx)] = max(max_open_seq[(cid, bidx)], int(tail))
+        if cid == 2:
+            continue
+        rows = json.loads(zlib.decompress(blob).decode("utf-8"))
+        citems: set[tuple[str, tuple[str, str]]] = set()
+        core_acc: dict[int, set[tuple[str, str]]] = defaultdict(set)
+        std_acc: dict[int, set[tuple[str, str]]] = defaultdict(set)
+        for row in rows:
+            if len(row) < 3 or not row[2]:
+                continue
+            kt = int(row[0])
+            kname = str(row[1] or "")
+            psid = str(row[2])
+            cw = sig_canon.get(psid)
+            if cw is None:
+                continue
+            sem = kt_to_sem.get(kt) or cat_key_by_label.get(kname) or f"CUSTOM:{kname.lower()}"
+            citems.add((sem, cw))
+            if _is_standard_key(kt):
+                std_acc[kt].add(cw)
+                if _is_core_match_key(kt):
+                    core_acc[kt].add(cw)
+        if citems:
+            existing_canon_sigs[(cid, bidx)].add(frozenset(citems))
+        if core_acc:
+            existing_maps[(cid, bidx)].append(
+                ({k: frozenset(v) for k, v in core_acc.items()}, {k: frozenset(v) for k, v in std_acc.items()})
+            )
+
+    new_signals: list[tuple[str, int, bytes]] = []
+    new_remotes: list[tuple[str, int, str, int, str, str, int, str, int]] = []
+    new_key_sets: list[tuple[str, int, bytes]] = []
+    reused_signal_refs = 0
+    used_new_brand_ids: set[int] = set()
+    inserted_by_cat: Counter[int] = Counter()
+    inserted_by_kind: Counter[str] = Counter()
+    inserted_keys_by_cat: Counter[int] = Counter()
+    custom_labels: Counter[str] = Counter()
+    han_labels: Counter[str] = Counter()
+    samples: list[dict] = []
+
+    def get_or_alloc_sig(freq: int, pulses: tuple[int, ...]) -> str:
+        nonlocal next_os_seq, reused_signal_refs
+        csv_str = ",".join(map(str, pulses))
+        key = (freq, csv_str)
+        hit = local_sig_lookup.get(key)
+        if hit is not None:
+            reused_signal_refs += 1
+            return hit
+        sid = f"OS_{next_os_seq}"
+        next_os_seq += 1
+        local_sig_lookup[key] = sid
+        new_signals.append((sid, freq, zlib.compress(csv_str.encode("utf-8"), level=9)))
+        return sid
+
+    ordered = sorted(
+        irext_candidates,
+        key=lambda c: (c.source_priority, c.category_id, c.brand_desc.name_en.lower(), -len(c.buttons), c.rel_path),
+    )
+
+    for cand in ordered:
+        probe_bidx = (
+            cand.brand_desc.existing_idx
+            if cand.brand_desc.existing_idx is not None
+            else aligner.norm_new_to_idx.get(cand.brand_desc.norm_key)
+        )
+        if probe_bidx is not None:
+            cb_probe = (cand.category_id, probe_bidx)
+            if cand.canon_sig and cand.canon_sig in existing_canon_sigs[cb_probe]:
+                stats_rejection[f"irext_{cand.source_kind}:deduped_exact_canonical"] += 1
+                continue
+            if _is_covered_by_existing_remote(cand.core_wf_map, cand.std_wf_map, existing_maps[cb_probe]):
+                stats_rejection[f"irext_{cand.source_kind}:deduped_covered_by_existing"] += 1
+                continue
+
+        bidx, is_reused = aligner.materialize(cand.brand_desc, cand.category_id)
+        cb = (cand.category_id, bidx)
+
+        if not is_reused:
+            used_new_brand_ids.add(bidx)
+        existing_canon_sigs[cb].add(cand.canon_sig)
+        existing_maps[cb].append((cand.core_wf_map, cand.std_wf_map))
+
+        max_open_seq[cb] += 1
+        oseq = max_open_seq[cb]
+        max_model_id[cb] += 1
+        mid = max_model_id[cb]
+        cat_cn, _cat_en, cat_code = categories_map[cand.category_id]
+        remote_id = f"R_spec_{cat_code}_{bidx}_open_{oseq}"
+
+        key_rows: list[list[object]] = []
+        for slot_idx, btn in enumerate(cand.buttons):
+            psid = get_or_alloc_sig(btn.primary_freq, btn.primary_pulses)
+            key_rows.append([btn.key_type, btn.key_name, psid, f"0_{slot_idx}", None])
+            if btn.key_type == 2003:
+                custom_labels[btn.key_name] += 1
+            if HAN_RE.search(btn.key_name):
+                han_labels[btn.key_name] += 1
+
+        packed = zlib.compress(
+            json.dumps(key_rows, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+            level=9,
+        )
+        new_remotes.append(
+            (
+                remote_id,
+                cand.category_id,
+                cat_cn,
+                bidx,
+                cand.brand_desc.name_cn,
+                cand.brand_desc.name_en,
+                mid,
+                cand.model_name,
+                len(key_rows),
+            )
+        )
+        new_key_sets.append((remote_id, 0, packed))
+        inserted_by_cat[cand.category_id] += 1
+        inserted_by_kind[cand.source_kind] += 1
+        inserted_keys_by_cat[cand.category_id] += len(key_rows)
+        if len(samples) < 10:
+            samples.append({
+                "remote_id": remote_id,
+                "source": f"irext:{cand.source_kind}",
+                "category_id": cand.category_id,
+                "brand_idx": bidx,
+                "brand_en": cand.brand_desc.name_en,
+                "model_name": cand.model_name,
+                "key_count": len(key_rows),
+                "sample_labels": [str(r[1]) for r in key_rows[:10]],
+            })
+
+    # Revert mask updates for brands that were only touched by rejected/deduped candidates.
+    active_brand_ids = {r[3] for r in new_remotes}
+    active_new_brands = [(bidx, *aligner.new_brands[bidx]) for bidx in sorted(used_new_brand_ids & active_brand_ids)]
+    active_mask_updates = [
+        (mask, bidx)
+        for bidx, mask in sorted(aligner.mask_updates.items())
+        if bidx in active_brand_ids
+    ]
+
+    with conn:
+        if active_new_brands:
+            conn.executemany(
+                "INSERT INTO brands(brand_idx, global_id, name_cn, name_en, name_tw, pinyin, supported_types_mask) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                active_new_brands,
+            )
+        if active_mask_updates:
+            conn.executemany(
+                "UPDATE brands SET supported_types_mask = ? WHERE brand_idx = ?",
+                active_mask_updates,
+            )
+        if new_signals:
+            conn.executemany(
+                "INSERT INTO signals(signal_id, frequency, pulses) VALUES (?, ?, ?)",
+                new_signals,
+            )
+        if new_remotes:
+            conn.executemany(
+                "INSERT INTO remotes(remote_id, category_id, category_name, brand_idx, brand_cn, brand_en, model_id, model_name, key_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                new_remotes,
+            )
+            conn.executemany(
+                "INSERT INTO key_sets(remote_id, legacy, data) VALUES (?, ?, ?)",
+                new_key_sets,
+            )
+
+    return {
+        "new_remotes_total": len(new_remotes),
+        "new_keys_total": sum(inserted_keys_by_cat.values()),
+        "new_by_source_kind": dict(inserted_by_kind),
+        "new_by_category_id": {str(k): inserted_by_cat[k] for k in sorted(inserted_by_cat)},
+        "new_keys_by_category_id": {str(k): inserted_keys_by_cat[k] for k in sorted(inserted_keys_by_cat)},
+        "new_brands_allocated": len(active_new_brands),
+        "signals_reused_refs": reused_signal_refs,
+        "signals_inserted_new": len(new_signals),
+        "unmapped_custom_labels_top": dict(custom_labels.most_common(25)),
+        "han_labels_in_new_remotes": dict(han_labels.most_common(25)),
+        "samples": samples,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -4532,8 +5236,15 @@ def merge_database(
                         )
 
             # --- 7. Optional Source G: irext/database (MIT, explicitly gated by --enable-irext) ---
-            if irext_dir is not None and not enable_irext:
-                stats_rejection["irext:verified_but_not_enabled"] += 1
+            irext_cands: list[IrextCandidate] = []
+            irext_meta: dict | None = None
+            if irext_dir is not None:
+                if not enable_irext:
+                    stats_rejection["irext:verified_but_not_enabled"] += 1
+                else:
+                    _irext_db_name, irext_cands, irext_meta = load_irext_candidates(
+                        irext_dir, aligner, stats_rejection, stats_scanned, protocol_counter
+                    )
 
             # --- Materialize Deduplicated Candidates into SQLite ---
             new_signals_to_insert: list[tuple[str, int, bytes]] = []
@@ -4750,7 +5461,40 @@ def merge_database(
                     "DELETE FROM brands WHERE NOT EXISTS (SELECT 1 FROM remotes r WHERE r.brand_idx = brands.brand_idx)"
                 )
 
-            backfill_report = backfill_existing_remotes(conn, dry_run=False, signal_lookup=signal_lookup)
+            # Promote brands just inserted above so append_incremental_irext_remotes reuses them cleanly.
+            promoted_by_norm: dict[str, BrandDescriptor] = {}
+            inserted_new_bidxs = {row[0] for row in active_new_brands}
+            for nkey, nbidx in aligner.norm_new_to_idx.items():
+                if nbidx in inserted_new_bidxs:
+                    gid, ncn, nen, ntw, py, mask = aligner.new_brands[nbidx]
+                    aligner.existing_brands[nbidx] = (gid, ncn, nen, ntw, py, mask)
+                    promoted_by_norm[nkey] = BrandDescriptor(nbidx, f"existing:{nbidx}", ncn, nen, ntw, py)
+            if promoted_by_norm:
+                for ic in irext_cands:
+                    if ic.brand_desc.existing_idx is None and ic.brand_desc.norm_key in promoted_by_norm:
+                        ic.brand_desc = promoted_by_norm[ic.brand_desc.norm_key]
+            aligner.norm_new_to_idx.clear()
+            aligner.new_brands.clear()
+            aligner.mask_updates.clear()
+
+            irext_extra_for_backfill: list[tuple[str, int, int, int, str, list[ParsedButtonWaveform]]] = []
+            for ic in irext_cands:
+                # Only resolve existing brands for backfill without allocating unused brand rows.
+                if ic.brand_desc.existing_idx is not None:
+                    irext_extra_for_backfill.append(
+                        (f"irext:{ic.source_kind}", ic.source_priority, ic.category_id, ic.brand_desc.existing_idx, ic.rel_path, ic.buttons)
+                    )
+            backfill_report = backfill_existing_remotes(
+                conn,
+                extra_candidates=irext_extra_for_backfill or None,
+                dry_run=False,
+                signal_lookup=signal_lookup,
+            )
+            irext_insert_report = None
+            if irext_cands:
+                irext_insert_report = append_incremental_irext_remotes(
+                    conn, aligner, irext_cands, stats_rejection, signal_lookup=signal_lookup
+                )
 
             conn.execute("VACUUM")
 
@@ -4821,6 +5565,7 @@ def merge_database(
                         "commit": irext_sha,
                         "license": "MIT",
                         "status": "enabled" if enable_irext else "verified_not_enabled",
+                        **({"meta": irext_meta, "inserted": irext_insert_report} if irext_meta else {}),
                     }
                 }
                 if irext_sha else {}
@@ -4874,14 +5619,17 @@ def run_backfill_command(
     target_db: Path,
     *,
     baseline_db: Path | None = None,
+    irext_dir: Path | None = None,
+    enable_irext: bool = False,
     dry_run: bool = False,
     catalog_version: str | None = None,
 ) -> dict:
-    """Run strict two-phase backfill against existing DB (dry-run never modifies target_db)."""
+    """Run strict two-phase backfill (plus optional incremental IRext) without resetting existing open layer."""
     source_db = baseline_db or target_db
     if not source_db.is_file():
         raise FileNotFoundError(f"Catalog database not found: {source_db}")
 
+    irext_sha = verify_irext_clone(irext_dir) if irext_dir else None
     size_before = source_db.stat().st_size
     with tempfile.TemporaryDirectory() as tmpdir:
         work_db = Path(tmpdir) / "catalog_v1_backfill.db"
@@ -4889,14 +5637,69 @@ def run_backfill_command(
 
         conn = sqlite3.connect(str(work_db))
         try:
+            legacy1_cnt_before, legacy1_sha_before = _legacy1_digest(conn)
+            stats_rejection: Counter[str] = Counter()
+            stats_scanned: Counter[str] = Counter()
+            protocol_counter: Counter[str] = Counter()
+            irext_meta: dict | None = None
+            irext_cands: list[IrextCandidate] = []
+            irext_insert_report: dict | None = None
+            aligner = BrandAligner(conn)
+
+            if irext_dir is not None and enable_irext:
+                _irext_db_name, irext_cands, irext_meta = load_irext_candidates(
+                    irext_dir, aligner, stats_rejection, stats_scanned, protocol_counter
+                )
+            elif irext_dir is not None:
+                stats_rejection["irext:verified_but_not_enabled"] += 1
+
+            irext_extra_for_backfill: list[tuple[str, int, int, int, str, list[ParsedButtonWaveform]]] = []
+            for ic in irext_cands:
+                if ic.brand_desc.existing_idx is not None:
+                    irext_extra_for_backfill.append(
+                        (f"irext:{ic.source_kind}", ic.source_priority, ic.category_id, ic.brand_desc.existing_idx, ic.rel_path, ic.buttons)
+                    )
+
             # Always apply to the isolated temp copy so we measure exact post-VACUUM DB size safely.
-            bf_report = backfill_existing_remotes(conn, dry_run=False)
+            bf_report = backfill_existing_remotes(
+                conn,
+                extra_candidates=irext_extra_for_backfill or None,
+                dry_run=False,
+            )
+
+            if irext_cands:
+                irext_insert_report = append_incremental_irext_remotes(
+                    conn, aligner, irext_cands, stats_rejection
+                )
+                if irext_sha and irext_insert_report["new_remotes_total"] > 0:
+                    existing_meta = dict(conn.execute("SELECT key, value FROM catalog_metadata").fetchall())
+                    sources = [x.strip() for x in (existing_meta.get("open_irdb_source") or "").split(",") if x.strip()]
+                    if UPSTREAM_IREXT_SLUG not in sources:
+                        sources.append(UPSTREAM_IREXT_SLUG)
+                    licenses = [x.strip() for x in (existing_meta.get("open_irdb_license") or "").split(",") if x.strip()]
+                    if "MIT" not in licenses:
+                        licenses.append("MIT")
+                    with conn:
+                        conn.executemany(
+                            "INSERT OR REPLACE INTO catalog_metadata(key, value) VALUES (?, ?)",
+                            [
+                                ("irext_database_commit", irext_sha),
+                                ("open_irdb_source", ",".join(sources)),
+                                ("open_irdb_license", ",".join(licenses)),
+                            ],
+                        )
+
             if catalog_version is not None:
                 with conn:
                     conn.execute(
                         "INSERT OR REPLACE INTO catalog_metadata(key, value) VALUES ('version', ?)",
                         (catalog_version,),
                     )
+
+            legacy1_cnt_after, legacy1_sha_after = _legacy1_digest(conn)
+            if legacy1_cnt_after != legacy1_cnt_before or legacy1_sha_after != legacy1_sha_before:
+                raise RuntimeError("key_sets(legacy=1) changed unexpectedly during combined backfill")
+
             conn.execute("VACUUM")
         finally:
             conn.close()
@@ -4926,15 +5729,33 @@ def run_backfill_command(
             "delta_kib": round(delta_bytes / 1024.0, 2),
             "max_db_size_bytes": MAX_DB_SIZE_BYTES,
             "max_db_size_mib": round(MAX_DB_SIZE_BYTES / (1024.0 * 1024.0), 2),
+            "within_budget": size_after <= MAX_DB_SIZE_BYTES,
         },
         "backfill": bf_report,
+        **(
+            {
+                "irext": {
+                    "commit": irext_sha,
+                    "license": "MIT",
+                    "status": "enabled" if enable_irext else "verified_not_enabled",
+                    "meta": irext_meta,
+                    "inserted": irext_insert_report,
+                    "rejections": dict(stats_rejection.most_common(40)),
+                }
+            }
+            if irext_dir is not None else {}
+        ),
         "check_summary": {
             "status": check_report["status"],
             "catalog_version": check_report.get("catalog_version"),
             "total_remotes": check_report.get("total_remotes"),
             "baseline_remotes": check_report.get("baseline_remotes"),
             "open_irdb_remotes": check_report.get("open_irdb_remotes"),
+            "open_irdb_by_category_id": check_report.get("open_irdb_by_category_id"),
+            "total_brands": check_report.get("total_brands"),
             "total_signals": check_report.get("total_signals"),
+            "open_irdb_source": check_report.get("open_irdb_source"),
+            "open_irdb_license": check_report.get("open_irdb_license"),
         },
     }
 
@@ -5146,13 +5967,14 @@ def check_database(db_path: Path, expected_version: str = TARGET_CATALOG_VERSION
             errors.append({"kind": "orphan_brands_present", "count": orphan_brands})
 
         referenced_os_signals: set[str] = set()
-        for (ks_blob,) in conn.execute("SELECT data FROM key_sets WHERE remote_id LIKE 'R_spec_%_open_%'"):
+        for (ks_blob,) in conn.execute("SELECT data FROM key_sets WHERE legacy = 0"):
             for entry in json.loads(zlib.decompress(ks_blob).decode("utf-8")):
                 if len(entry) >= 3 and entry[2] and str(entry[2]).startswith("OS_"):
                     referenced_os_signals.add(str(entry[2]))
                 if len(entry) >= 5 and entry[4] and str(entry[4]).startswith("OS_"):
                     referenced_os_signals.add(str(entry[4]))
-        orphaned_os_signals = len(sig_cache.keys() - referenced_os_signals)
+        all_os_signal_ids = {sid for sid in sig_cache if sid.startswith("OS_")}
+        orphaned_os_signals = len(all_os_signal_ids - referenced_os_signals)
         if orphaned_os_signals > 0:
             errors.append({"kind": "orphaned_os_signals_present", "count": orphaned_os_signals})
 
@@ -5268,7 +6090,7 @@ def sanitize_catalog_database(db_path: Path) -> dict:
                     "DELETE FROM key_sets WHERE NOT EXISTS (SELECT 1 FROM remotes r WHERE r.remote_id = key_sets.remote_id)"
                 )
                 referenced_os: set[str] = set()
-                for (ks_blob,) in conn.execute("SELECT data FROM key_sets WHERE remote_id LIKE 'R_spec_%_open_%'"):
+                for (ks_blob,) in conn.execute("SELECT data FROM key_sets WHERE legacy = 0"):
                     for entry in json.loads(zlib.decompress(ks_blob).decode("utf-8")):
                         if len(entry) >= 3 and entry[2] and str(entry[2]).startswith("OS_"):
                             referenced_os.add(str(entry[2]))
@@ -5373,6 +6195,8 @@ def main(argv: list[str] | None = None) -> int:
             run_backfill_command(
                 target_db=args.db.resolve(),
                 baseline_db=args.baseline_db.resolve() if args.baseline_db else None,
+                irext_dir=args.irext_dir.resolve() if args.irext_dir else None,
+                enable_irext=args.enable_irext,
                 dry_run=args.dry_run,
                 catalog_version=args.catalog_version,
             )
