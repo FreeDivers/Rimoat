@@ -195,18 +195,22 @@ class OpenIrdbCatalogTest {
 
     @Test
     fun multiSourceScaleCatalogCoversLircSmartIrGirrLibAndPreservesPhysicalWaveforms() = runBlocking {
-        assertEquals(9, CatalogUpgrade.VERSION)
+        assertEquals(10, CatalogUpgrade.VERSION)
 
+        val bfEntries = mutableListOf<Triple<Int, String, String>>()
         SQLiteDatabase.openDatabase(
             bundledCatalogDbFile().absolutePath,
             null,
             SQLiteDatabase.OPEN_READONLY
         ).use { db ->
-            val version = db.rawQuery("SELECT value FROM catalog_metadata WHERE key = 'version'", null).use { c ->
-                assertTrue(c.moveToFirst())
-                c.getString(0)
+            val metadata = mutableMapOf<String, String>()
+            db.rawQuery("SELECT key, value FROM catalog_metadata", null).use { c ->
+                while (c.moveToNext()) metadata[c.getString(0)] = c.getString(1)
             }
-            assertEquals("9", version)
+            assertEquals("10", metadata["version"])
+            assertEquals("fb3b471d73e118463cf609e096188f837fa8d684", metadata["irext_database_commit"])
+            assertTrue(metadata["open_irdb_source"].orEmpty().contains("irext/database"))
+            assertTrue(metadata["open_irdb_license"].orEmpty().split(",").contains("MIT"))
 
             val totalRemotes = db.rawQuery("SELECT COUNT(*) FROM remotes", null).use { c ->
                 c.moveToFirst()
@@ -220,8 +224,8 @@ class OpenIrdbCatalogTest {
                 c.getInt(0)
             }
             assertEquals(13651, totalRemotes - openRemotes)
-            assertTrue("Expected >= 2980 open-source remotes, got $openRemotes", openRemotes >= 2980)
-            assertTrue("Expected >= 16630 total remotes, got $totalRemotes", totalRemotes >= 16630)
+            assertTrue("Expected >= 7300 open-source remotes, got $openRemotes", openRemotes >= 7300)
+            assertTrue("Expected >= 20900 total remotes, got $totalRemotes", totalRemotes >= 20900)
             val orphanBrands = db.rawQuery(
                 "SELECT COUNT(*) FROM brands b WHERE NOT EXISTS (SELECT 1 FROM remotes r WHERE r.brand_idx = b.brand_idx)",
                 null
@@ -230,6 +234,49 @@ class OpenIrdbCatalogTest {
                 c.getInt(0)
             }
             assertEquals(0, orphanBrands)
+
+            // Spot-check a backfilled baseline remote (Samsung TV R_tv_54_12_154) for non-duplicate bf_* signals.
+            val rawKeySet = db.rawQuery(
+                "SELECT data FROM key_sets WHERE remote_id = 'R_tv_54_12_154' AND legacy = 0",
+                null
+            ).use { c ->
+                assertTrue(c.moveToFirst())
+                c.getBlob(0)
+            }
+            val keySetJson = java.util.zip.InflaterInputStream(rawKeySet.inputStream())
+                .bufferedReader(Charsets.UTF_8)
+                .use { it.readText() }
+            val keysArray = org.json.JSONArray(keySetJson)
+            for (i in 0 until keysArray.length()) {
+                val item = keysArray.getJSONArray(i)
+                val slot = item.optString(3, "")
+                if (slot.startsWith("bf_")) {
+                    bfEntries += Triple(item.getInt(0), item.getString(1), item.getString(2))
+                }
+            }
+            assertEquals(2, bfEntries.size)
+            assertEquals(bfEntries.size, bfEntries.map { it.third }.toSet().size)
+        }
+
+        // Verify the backfilled buttons round-trip through RemoteProfile with distinct, valid non-zero waveforms.
+        val samsungBackfill = repository.getRemotesForBrand(1, 54).first { it.remoteId == "R_tv_54_12_154" }
+        val samsungProfile = repository.buildRemoteProfile(samsungBackfill)
+        val backfilledButtons = bfEntries.map { (keyType, _, _) ->
+            samsungProfile.buttons.first { it.sourceKeyType == keyType }
+        }
+        assertEquals(2, backfilledButtons.map { it.rawPattern }.toSet().size)
+        for (button in backfilledButtons) {
+            val sig = button.toIrSignal() as IrSignal.Raw
+            assertEquals(38000, sig.frequencyHz)
+            assertTrue("Expected >= 60 pulses for ${button.label}, got ${sig.patternMicros.size}", sig.patternMicros.size >= 60)
+            assertTrue("Pulses must be strictly positive for ${button.label}", sig.patternMicros.all { it > 0 })
+            val isNecZeroPlaceholder = sig.patternMicros.size == 67 &&
+                sig.patternMicros[0] in 8500..9500 &&
+                (0 until 32).map { idx -> if (sig.patternMicros[2 + idx * 2 + 1] > 1100) 1 else 0 }
+                    .chunked(8)
+                    .map { byteBits -> byteBits.foldIndexed(0) { bit, acc, v -> acc or (v shl bit) } } ==
+                listOf(0x00, 0x00, 0x00, 0xFF)
+            assertFalse("Backfilled button ${button.label} must not be NEC 00 00 00 FF placeholder", isNecZeroPlaceholder)
         }
 
         // All 14 categories exist and build clean profiles
