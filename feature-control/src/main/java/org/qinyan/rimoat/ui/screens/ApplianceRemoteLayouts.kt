@@ -590,7 +590,7 @@ internal fun LazyListScope.mediaRemoteItems(
         }
     }
 
-    if (media.hasFullDpad) {
+    if (media.hasDpad) {
         remoteItem("media_dpad") {
             ApplianceDpad(
                 directions = media.dpad,
@@ -780,7 +780,7 @@ internal fun LazyListScope.projectorRemoteItems(
         }
     }
 
-    if (pjt.hasFullDpad) {
+    if (pjt.hasDpad) {
         remoteItem("projector_dpad") {
             ApplianceDpad(
                 directions = pjt.dpad,
@@ -1024,7 +1024,7 @@ internal fun LazyListScope.lightRemoteItems(
         }
     }
 
-    if (light.hasFullDpad) {
+    if (light.hasDpad) {
         remoteItem("light_dpad") {
             ApplianceDpad(
                 directions = light.dpad,
@@ -1192,7 +1192,7 @@ internal fun LazyListScope.groupedApplianceRemoteItems(
                     )
                 }
             }
-            if (grouped.hasFullDpad || grouped.sections.isNotEmpty() || grouped.fallbackMain.isNotEmpty() ||
+            if (grouped.hasDpad || grouped.sections.isNotEmpty() || grouped.fallbackMain.isNotEmpty() ||
                 grouped.numbers.isNotEmpty() || extras.isNotEmpty()
             ) {
                 Spacer(Modifier.height(Spacing.large))
@@ -1200,7 +1200,7 @@ internal fun LazyListScope.groupedApplianceRemoteItems(
         }
     }
 
-    if (grouped.hasFullDpad) {
+    if (grouped.hasDpad) {
         remoteItem("grouped_dpad") {
             ApplianceDpad(
                 directions = grouped.dpad,

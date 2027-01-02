@@ -605,7 +605,7 @@ private fun LandscapeSpecializedAppliancePanel(
             val media = remember(profile) { mediaApplianceButtons(profile) }
             numbers = media.numbers
             primaryContent = {
-                if (media.hasFullDpad) {
+                if (media.hasDpad) {
                     ApplianceDpad(media.dpad, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable)
                     GridCard(media.navigation)
                 } else {
@@ -633,7 +633,7 @@ private fun LandscapeSpecializedAppliancePanel(
             }
             secondaryCommonContent = {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (media.hasFullDpad) {
+                    if (media.hasDpad) {
                         GridCard(media.header + media.volume)
                     } else {
                         GridCard(media.navigation, R.string.control_navigation_group)
@@ -647,7 +647,7 @@ private fun LandscapeSpecializedAppliancePanel(
             val pjt = remember(profile) { projectorApplianceButtons(profile) }
             numbers = pjt.numbers
             primaryContent = {
-                if (pjt.hasFullDpad) {
+                if (pjt.hasDpad) {
                     ApplianceDpad(pjt.dpad, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable)
                     GridCard(pjt.navigation)
                 } else {
@@ -657,7 +657,7 @@ private fun LandscapeSpecializedAppliancePanel(
             }
             secondaryCommonContent = {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (pjt.hasFullDpad) GridCard(pjt.header + pjt.volume)
+                    if (pjt.hasDpad) GridCard(pjt.header + pjt.volume)
                     else {
                         GridCard(pjt.volume, R.string.control_panel_group_volume)
                         GridCard(pjt.navigation, R.string.control_navigation_group)
@@ -685,10 +685,10 @@ private fun LandscapeSpecializedAppliancePanel(
             numbers = light.numbers
             primaryContent = {
                 GridCard(light.power)
-                if (light.hasFullDpad) {
+                if (light.hasDpad) {
                     ApplianceDpad(light.dpad, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable)
                 }
-                if (light.power.isEmpty() && !light.hasFullDpad) RemoteIdentity(profile, transmitterType)
+                if (light.power.isEmpty() && !light.hasDpad) RemoteIdentity(profile, transmitterType)
             }
             secondaryCommonContent = {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -719,10 +719,10 @@ private fun LandscapeSpecializedAppliancePanel(
             numbers = grouped.numbers
             primaryContent = {
                 GridCard(grouped.power)
-                if (grouped.hasFullDpad) {
+                if (grouped.hasDpad) {
                     ApplianceDpad(grouped.dpad, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable)
                 }
-                if (grouped.power.isEmpty() && !grouped.hasFullDpad) RemoteIdentity(profile, transmitterType)
+                if (grouped.power.isEmpty() && !grouped.hasDpad) RemoteIdentity(profile, transmitterType)
             }
             secondaryCommonContent = {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
