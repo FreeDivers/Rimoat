@@ -97,10 +97,22 @@ data class TvStandardKeys(
     }
 }
 
+private fun Map<DpadDirection, RemoteButton>.hasDisplayableDpad(): Boolean =
+    keys.count { it in DpadDirection.cardinal } >= 2
+
+private fun List<RemoteButton>.firstPreferred(key: ButtonKey, used: Set<String> = emptySet()): RemoteButton? {
+    val matches = filter { it.id !in used && it.key == key }
+    return if (key == ButtonKey.SOURCE) {
+        matches.firstOrNull { it.sourceKeyType != 2003 } ?: matches.firstOrNull()
+    } else {
+        matches.firstOrNull()
+    }
+}
+
 /** Same classification supplies both page availability and the controls drawn on the first page. */
 fun tvStandardButtons(profile: RemoteProfile): TvStandardKeys {
     fun find(key: ButtonKey, legacyMatch: (RemoteButton) -> Boolean) =
-        profile.buttons.firstOrNull { it.key == key }
+        profile.buttons.firstPreferred(key)
             ?: profile.buttons.firstOrNull { it.key == null && legacyMatch(it) }
     return TvStandardKeys(
         power = profile.buttons.firstOrNull { it.isPowerKey() },
@@ -200,9 +212,10 @@ data class MediaApplianceKeys(
     val fallbackMain: List<RemoteButton> = emptyList()
 ) {
     val hasFullDpad: Boolean get() = dpad.keys.containsAll(DpadDirection.cardinal)
+    val hasDpad: Boolean get() = dpad.hasDisplayableDpad()
     val volume: List<RemoteButton> get() = listOfNotNull(volUp, volDown)
     val usedIds: Set<String>
-        get() = (header + volume + transport + (if (hasFullDpad) dpad.values else emptyList()) +
+        get() = (header + volume + transport + (if (hasDpad) dpad.values else emptyList()) +
             navigation + numbers + fallbackMain).mapTo(mutableSetOf()) { it.id }
 }
 
@@ -243,7 +256,7 @@ fun mediaApplianceButtons(profile: RemoteProfile): MediaApplianceKeys {
     val hasCustomOrder = profile.panelLayout.order.isNotEmpty()
     val used = mutableSetOf<String>()
     fun takeMatching(keys: List<ButtonKey>, preservePowerFirst: Boolean = false): List<RemoteButton> {
-        val list = keys.mapNotNull { key -> buttons.firstOrNull { it.id !in used && it.key == key } }
+        val list = keys.mapNotNull { key -> buttons.firstPreferred(key, used) }
         list.forEach { used += it.id }
         return if (hasCustomOrder && !preservePowerFirst) list.sortedBy { profile.panelLayout.rank(panelKey(it)) } else list
     }
@@ -255,7 +268,7 @@ fun mediaApplianceButtons(profile: RemoteProfile): MediaApplianceKeys {
     val volDown = buttons.firstOrNull { it.id !in used && it.key == ButtonKey.VOLUME_DOWN }?.also { used += it.id }
     val transport = takeMatching(MEDIA_TRANSPORT_KEYS)
     val dpadCandidates = genericDirectionButtons(buttons.filter { it.id !in used })
-    val dpad = if (dpadCandidates.keys.containsAll(DpadDirection.cardinal)) {
+    val dpad = if (dpadCandidates.hasDisplayableDpad()) {
         dpadCandidates.values.forEach { used += it.id }
         dpadCandidates
     } else {
@@ -296,9 +309,10 @@ data class ProjectorApplianceKeys(
     val fallbackMain: List<RemoteButton> = emptyList()
 ) {
     val hasFullDpad: Boolean get() = dpad.keys.containsAll(DpadDirection.cardinal)
+    val hasDpad: Boolean get() = dpad.hasDisplayableDpad()
     val volume: List<RemoteButton> get() = listOfNotNull(volUp, volDown)
     val usedIds: Set<String>
-        get() = (header + focus + zoomAndPicture + (if (hasFullDpad) dpad.values else emptyList()) +
+        get() = (header + focus + zoomAndPicture + (if (hasDpad) dpad.values else emptyList()) +
             navigation + volume + numbers + fallbackMain).mapTo(mutableSetOf()) { it.id }
 }
 
@@ -340,7 +354,7 @@ fun projectorApplianceButtons(profile: RemoteProfile): ProjectorApplianceKeys {
     val hasCustomOrder = profile.panelLayout.order.isNotEmpty()
     val used = mutableSetOf<String>()
     fun takeMatching(keys: List<ButtonKey>): List<RemoteButton> {
-        val list = keys.mapNotNull { key -> buttons.firstOrNull { it.id !in used && it.key == key } }
+        val list = keys.mapNotNull { key -> buttons.firstPreferred(key, used) }
         list.forEach { used += it.id }
         return if (hasCustomOrder) list.sortedBy { profile.panelLayout.rank(panelKey(it)) } else list
     }
@@ -351,7 +365,7 @@ fun projectorApplianceButtons(profile: RemoteProfile): ProjectorApplianceKeys {
     val focus = takeMatching(PROJECTOR_FOCUS_KEYS)
     val zoomAndPicture = takeMatching(PROJECTOR_ZOOM_PICTURE_KEYS)
     val dpadCandidates = genericDirectionButtons(buttons.filter { it.id !in used })
-    val dpad = if (dpadCandidates.keys.containsAll(DpadDirection.cardinal)) {
+    val dpad = if (dpadCandidates.hasDisplayableDpad()) {
         dpadCandidates.values.forEach { used += it.id }
         dpadCandidates
     } else {
@@ -392,8 +406,9 @@ data class LightApplianceKeys(
     val fallbackMain: List<RemoteButton> = emptyList()
 ) {
     val hasFullDpad: Boolean get() = dpad.keys.containsAll(DpadDirection.cardinal)
+    val hasDpad: Boolean get() = dpad.hasDisplayableDpad()
     val usedIds: Set<String>
-        get() = (power + brightness + modeAndColor + (if (hasFullDpad) dpad.values else emptyList()) +
+        get() = (power + brightness + modeAndColor + (if (hasDpad) dpad.values else emptyList()) +
             numbers + fallbackMain).mapTo(mutableSetOf()) { it.id }
 }
 
@@ -456,7 +471,7 @@ fun lightApplianceButtons(profile: RemoteProfile): LightApplianceKeys {
     val brightness = takeMatching(LIGHT_BRIGHTNESS_KEYS)
     val modeAndColor = takeMatching(LIGHT_MODE_COLOR_KEYS)
     val dpadCandidates = genericDirectionButtons(buttons.filter { it.id !in used })
-    val dpad = if (dpadCandidates.keys.containsAll(DpadDirection.cardinal)) {
+    val dpad = if (dpadCandidates.hasDisplayableDpad()) {
         dpadCandidates.values.forEach { used += it.id }
         dpadCandidates
     } else {
@@ -495,9 +510,10 @@ data class GroupedApplianceKeys(
     val fallbackMain: List<RemoteButton> = emptyList()
 ) {
     val hasFullDpad: Boolean get() = dpad.keys.containsAll(DpadDirection.cardinal)
+    val hasDpad: Boolean get() = dpad.hasDisplayableDpad()
     val sectionButtons: List<RemoteButton> get() = sections.flatMap { it.buttons }
     val usedIds: Set<String>
-        get() = (power + (if (hasFullDpad) dpad.values else emptyList()) + sectionButtons + numbers + fallbackMain)
+        get() = (power + (if (hasDpad) dpad.values else emptyList()) + sectionButtons + numbers + fallbackMain)
             .mapTo(mutableSetOf()) { it.id }
 }
 
@@ -638,7 +654,7 @@ fun groupedApplianceButtons(profile: RemoteProfile): GroupedApplianceKeys {
 
     val dpad = if (type == ApplianceType.ROBOT_VACUUM) {
         val candidates = genericDirectionButtons(buttons.filter { it.id !in used })
-        if (candidates.keys.containsAll(DpadDirection.cardinal)) {
+        if (candidates.hasDisplayableDpad()) {
             candidates.values.forEach { used += it.id }
             candidates
         } else {

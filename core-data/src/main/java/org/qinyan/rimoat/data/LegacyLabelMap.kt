@@ -319,6 +319,7 @@ internal object LegacyLabelMap {
         853 to "单反副键" -> ButtonKey.SUB_SHUTTER
         854 to "连续+" -> ButtonKey.CONTINUOUS_UP
         855 to "连续-" -> ButtonKey.CONTINUOUS_DOWN
+        2003 to "Tv/Av", 2003 to "tv/av", 2003 to "Input Select", 2003 to "input select" -> ButtonKey.SOURCE
         else -> null
     }
 
@@ -696,7 +697,13 @@ internal object LegacyLabelMap {
         854 to mapOf("连续+" to "连续上"),
         855 to mapOf("连续-" to "连续下"),
         // Legacy AC type 876 means humidify for these labels, not the current timer action.
-        876 to mapOf("加湿" to "加湿")
+        876 to mapOf("加湿" to "加湿"),
+        2003 to mapOf(
+            "Tv/Av" to "信源",
+            "tv/av" to "信源",
+            "Input Select" to "信源",
+            "input select" to "信源"
+        )
     )
 
     private val catalogLabelAliases = mapOf(
